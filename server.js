@@ -5,6 +5,13 @@ const path = require("path");
 const { Pool } = require("pg");
 const QRCode = require("qrcode");
 const XLSX = require("xlsx");
+const ExcelJS = require("exceljs");
+const fs = require("fs");
+const ChecklistLib = require("./public/checklist-lib.js");
+// Pautas de mantención por km (Toyota) — archivo estático, no consulta la base de datos.
+const PAUTAS = JSON.parse(fs.readFileSync(path.join(__dirname, "public", "pautas.json"), "utf8"));
+// Pauta valorizada por modelo (la misma del cotizador): lo que se realiza en cada mantención de 10.000 a 200.000 km.
+const PAUTAS_MANT = JSON.parse(fs.readFileSync(path.join(__dirname, "public", "pautas-mant.json"), "utf8"));
 
 if (!process.env.DATABASE_URL) {
   console.error("Falta la variable de entorno DATABASE_URL (cadena de conexión a Postgres).");
@@ -61,6 +68,7 @@ function rowToOt(r) {
     checkPptoAutorizado: r.check_ppto_autorizado === true,
     trabajoIniciadoAt: r.trabajo_iniciado_at ? new Date(r.trabajo_iniciado_at).toISOString() : null,
     tecnicoTrabajo: r.tecnico_trabajo || "",
+    tieneChecklist: r.checklist != null,
     cono: r.cono || "",
     trabajoTerminadoAt: r.trabajo_terminado_at ? new Date(r.trabajo_terminado_at).toISOString() : null,
     notas: r.notas || "", creadoPor: r.creado_por || "",
@@ -165,6 +173,7 @@ async function initDb() {
   await pool.query(`ALTER TABLE ots ADD COLUMN IF NOT EXISTS tecnico_trabajo TEXT;`);
   await pool.query(`ALTER TABLE ots ADD COLUMN IF NOT EXISTS cono TEXT DEFAULT '';`);
   await pool.query(`ALTER TABLE ots ADD COLUMN IF NOT EXISTS trabajo_terminado_at TIMESTAMPTZ;`);
+  await pool.query(`ALTER TABLE ots ADD COLUMN IF NOT EXISTS checklist JSONB;`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY,
@@ -320,6 +329,21 @@ app.use(session({
   }
 }));
 
+// --- Caché en memoria para bajar el consumo de Neon (cada consulta mantiene despierto el cómputo) ---
+// Se vacía completa apenas ocurre cualquier escritura (POST/PUT/DELETE exitoso), así el tablero
+// nunca muestra datos viejos tras un cambio hecho en la app; el TTL es solo un respaldo.
+const CACHE_TTL_MS = 30 * 1000;
+const cacheDatos = new Map();
+function cacheGet(k) { const e = cacheDatos.get(k); return e && e.exp > Date.now() ? e.v : null; }
+function cacheSet(k, v, ttl) { cacheDatos.set(k, { v, exp: Date.now() + (ttl || CACHE_TTL_MS) }); return v; }
+function cacheLimpiar() { cacheDatos.clear(); }
+app.use((req, res, next) => {
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+    res.on("finish", cacheLimpiar);
+  }
+  next();
+});
+
 function requireAuth(req, res, next) {
   if (!req.session.userId) return res.status(401).json({ error: "No autenticado" });
   next();
@@ -354,8 +378,14 @@ async function requireAdminOJefeTaller(req, res, next) {
 // Devuelve { rol, sucursal, isAdmin } del usuario autenticado, o null si no existe.
 // La sucursal asignada al usuario es mandante: define qué OT puede ver/tocar (salvo Administrador, que ve todo).
 async function currentUserAccess(req) {
+  const kUser = "acc:" + req.session.userId;
+  const enCache = cacheGet(kUser);
+  if (enCache) return enCache;
   const { rows } = await pool.query("SELECT rol, sucursal FROM users WHERE id=$1", [req.session.userId]);
   if (!rows[0]) return null;
+  return cacheSet(kUser, calcularAcceso(rows), 60 * 1000);
+}
+function calcularAcceso(rows) {
   // "isAdmin" sigue siendo solo Administrador (puede crear/editar/borrar todo, exportar, importar).
   // "veTodasSucursales" también incluye a Contact Center: ve el tablero completo de OT y Citas
   // de todas las sucursales, pero SOLO para mirar — no puede modificar nada (eso se valida aparte
@@ -546,6 +576,9 @@ app.delete("/api/users/:id", requireAuth, requireAdmin, async (req, res) => {
 app.get("/api/ots", requireAuth, async (req, res) => {
   const acc = await currentUserAccess(req);
   if (!acc) return res.status(401).json({ error: "No autenticado" });
+  const kOts = "ots:" + (acc.veTodasSucursales ? "*" : acc.sucursalesAccesibles.join("|"));
+  const otsCache = cacheGet(kOts);
+  if (otsCache) return res.json(otsCache);
   const { rows } = acc.veTodasSucursales
     ? await pool.query("SELECT * FROM ots ORDER BY updated_at DESC")
     : await pool.query("SELECT * FROM ots WHERE sucursal = ANY($1::text[]) ORDER BY updated_at DESC", [acc.sucursalesAccesibles]);
@@ -556,7 +589,7 @@ app.get("/api/ots", requireAuth, async (req, res) => {
     : { rows: [] };
   const conFotos = new Set(fotoCounts.filter(f => f.n > 0).map(f => f.ot_id));
 
-  res.json({ ots: rows.map(r => ({ ...rowToOt(r), tieneFotos: conFotos.has(r.id) })) });
+  res.json(cacheSet(kOts, { ots: rows.map(r => ({ ...rowToOt(r), tieneFotos: conFotos.has(r.id) })) }));
 });
 
 // Excel descargable del tablero de OT tal como se está viendo — mismos filtros de sucursal,
@@ -609,13 +642,112 @@ app.get("/api/ots/exportar-excel", requireAuth, async (req, res) => {
       o.fechaEntrega ? new Date(o.fechaEntrega).toLocaleString("es-CL") : ""
     ]);
   });
-  const wb6 = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb6, XLSX.utils.aoa_to_sheet(aoa), "Tablero de OT");
-  const buffer6 = XLSX.write(wb6, { type: "buffer", bookType: "xlsx" });
+  // --- Libro con ExcelJS (permite bordes, negrita y celdas combinadas, que SheetJS no escribe) ---
+  const wb6 = new ExcelJS.Workbook();
+  const wsT = wb6.addWorksheet("Tablero de OT");
+  aoa.forEach((fila, i) => {
+    const r = wsT.addRow(fila);
+    if (i === 0) r.font = { bold: true };
+  });
+  wsT.columns.forEach((c, i) => { c.width = [16, 10, 16, 8, 30, 11, 18, 26, 16, 10, 12, 16, 12, 22][i] || 14; });
+  wsT.views = [{ state: "frozen", ySplit: 1 }];
+
+  // --- Hoja(s) "Inventario": mismo formato del archivo de referencia (formato inventario.xlsx) ---
+  // Una hoja por sucursal presente en el filtro (el inventario del taller es por sucursal). Si
+  // hay una sola, se llama simplemente "Inventario". Solo unidades que siguen en el taller
+  // (se excluye la etapa "Entrega"). Leyenda de Tipo: 1 Mantención, 2 Trabajos Generales,
+  // 3 Garantía de Fábrica, 4 Campaña, 5 Cía de Seguro, 6 Reclamo. DyP -> 5 y FIR -> 6.
+  // "Trabajo": LISTO desde Control de calidad en adelante (o si la OT tiene término de trabajo
+  // marcado); antes de eso EN PROCESO.
+  const INV_TIPO_CODIGO = { mantencion: 1, general: 2, garantia: 3, dyp: 5, fir: 6 };
+  const INV_LEYENDA = ["Mantencion", "Trabajos Generales", "Garantia de Fabrica", "Campaña", "Cia de Seguro", "Reclamo"];
+  const ETAPA_CONTROL_CALIDAD = STAGES.indexOf("Control de calidad");
+  const ETAPA_ENTREGA = STAGES.indexOf("Entrega");
+  const fechaUTC = (iso) => iso ? new Date(String(iso).slice(0, 10) + "T00:00:00Z") : null;
+  const fechaChile = (ts) => ts ? fechaUTC(new Date(ts).toLocaleDateString("en-CA", { timeZone: "America/Santiago" })) : null;
+  const enTaller = otsFiltradas.filter(o => o.etapa !== ETAPA_ENTREGA);
+  const sucursalesInv = [...new Set(enTaller.map(o => o.sucursal || "Sin sucursal"))].sort();
+  if (sucursalesInv.length === 0) sucursalesInv.push(sucursal || (acc.sucursalesAccesibles && acc.sucursalesAccesibles[0]) || "");
+  const borde = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+  const nombresUsados = new Set(["Tablero de OT"]);
+  sucursalesInv.forEach(suc => {
+    let nombre = sucursalesInv.length === 1 ? "Inventario" : ("Inventario " + suc);
+    nombre = nombre.replace(/[\\/?*\[\]:]/g, "").slice(0, 31);
+    while (nombresUsados.has(nombre)) nombre = nombre.slice(0, 28) + "_" + nombresUsados.size;
+    nombresUsados.add(nombre);
+    const ws = wb6.addWorksheet(nombre);
+    ws.columns = [5.14, 11.86, 10.86, 15.43, 8.86, 19.71, 27.57, 36.43, 17, 17.43, 8, 2, 19.14].map(w => ({ width: w }));
+
+    ws.mergeCells("A1:E1");
+    ws.getCell("A1").value = "INVENTARIO DE UNIDADES";
+    ws.getCell("F1").value = "Sucursal";
+    ws.getCell("G1").value = suc;
+    ws.getCell("H1").value = "Fecha";
+    ws.mergeCells("I1:J1");
+    ws.getCell("I1").value = { formula: "TODAY()", result: new Date() };
+    ws.getCell("I1").numFmt = "dd-mm-yyyy";
+    ["A1", "F1", "G1", "H1", "I1"].forEach(a => { ws.getCell(a).font = { bold: true, name: "Calibri", size: 11 }; });
+    ws.getCell("A1").alignment = { horizontal: "center", vertical: "middle" };
+    ws.getCell("F1").alignment = ws.getCell("G1").alignment = { horizontal: "left", vertical: "middle" };
+    ws.getCell("H1").alignment = ws.getCell("I1").alignment = { horizontal: "center", vertical: "middle" };
+    for (let c = 1; c <= 10; c++) ws.getCell(1, c).border = borde;
+
+    const encabezados = ["N°", "Patente", "Ot", "F. de ingreso", "Tipo", "Trabajo", "Comentarios", "Cliente", "Fecha Término Reparación", "Fecha Estimada Entrega"];
+    encabezados.forEach((t, i) => {
+      const c = ws.getCell(2, i + 1);
+      c.value = t;
+      c.font = { bold: true, name: "Calibri", size: 10 };
+      c.alignment = { horizontal: i === 5 ? "left" : "center", vertical: "middle", wrapText: true };
+      c.border = borde;
+    });
+    ws.getRow(2).height = 25.5;
+    ws.views = [{ state: "frozen", ySplit: 2 }];
+    ws.pageSetup = { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+
+    const unidades = enTaller.filter(o => (o.sucursal || "Sin sucursal") === suc)
+      .sort((a, b) => String(a.fechaIngreso).localeCompare(String(b.fechaIngreso)) || String(a.numero).localeCompare(String(b.numero)));
+    const totalFilas = Math.max(66, unidades.length);
+    for (let i = 0; i < totalFilas; i++) {
+      const o = unidades[i];
+      const fila = 3 + i;
+      const digitos = o ? String(o.numero || "").replace(/\D/g, "") : "";
+      const valores = [
+        i + 1,
+        o ? (o.patente || "") : "",
+        o ? (digitos ? Number(digitos.slice(-6)) : (o.numero || "")) : "",
+        o ? fechaUTC(o.fechaIngreso) : null,
+        o ? (INV_TIPO_CODIGO[o.tipo] || "") : "",
+        o ? ((o.etapa >= ETAPA_CONTROL_CALIDAD || o.trabajoTerminadoAt) ? "LISTO" : "EN PROCESO") : "",
+        o ? String(o.notas || "").replace(/\s*[\r\n]+\s*/g, " ").trim() : "",
+        o ? (o.cliente || "") : "",
+        o ? fechaChile(o.trabajoTerminadoAt) : null,
+        o ? fechaUTC(o.fechaEntrega) : null
+      ];
+      valores.forEach((v, j) => {
+        const c = ws.getCell(fila, j + 1);
+        c.value = v === "" ? null : v;
+        c.font = { name: "Calibri", size: 10 };
+        c.border = borde;
+        const centrado = [1, 2, 3, 4, 8, 9].includes(j);
+        c.alignment = { horizontal: j === 0 ? undefined : (centrado ? "center" : "left"), vertical: "middle" };
+        if (j === 3 || j === 8 || j === 9) c.numFmt = "dd-mm-yyyy";
+      });
+    }
+
+    // Leyenda de códigos de Tipo (columnas L:M, como en el formato de referencia)
+    INV_LEYENDA.forEach((txt, i) => {
+      const a = ws.getCell(3 + i, 12), b = ws.getCell(3 + i, 13);
+      a.value = i + 1; b.value = txt;
+      a.font = b.font = { name: "Calibri", size: 10 };
+      a.border = b.border = borde;
+    });
+  });
+
+  const buffer6 = await wb6.xlsx.writeBuffer();
 
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   res.setHeader("Content-Disposition", `attachment; filename="tablero-ot-${new Date().toISOString().slice(0,10)}.xlsx"`);
-  res.send(buffer6);
+  res.send(Buffer.from(buffer6));
 });
 
 // Avisa si un número de OT ya está registrado — para que la app muestre una alerta mientras se
@@ -1306,6 +1438,7 @@ app.post("/api/citas/importar-excel", requireAuth, async (req, res) => {
 });
 
 app.get("/api/citas", requireAuth, async (req, res) => {
+  await marcarNoShowSiHaceFalta();
   const denied = await checkCitasVerAccess(req);
   if (denied) return res.status(denied.status).json({ error: denied.error });
   const acc = await currentUserAccess(req);
@@ -1397,7 +1530,7 @@ app.get("/api/public/ot/:id", async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM ots WHERE id=$1", [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: "Esta OT ya no existe o fue eliminada" });
   const { rows: fotoRows } = await pool.query("SELECT * FROM ot_fotos WHERE ot_id=$1 ORDER BY created_at", [req.params.id]);
-  res.json({ ot: rowToOt(rows[0]), stages: STAGES, tipos: TIPOS_TRABAJO, fotos: fotoRows.map(rowToFoto) });
+  res.json({ ot: rowToOt(rows[0]), stages: STAGES, tipos: TIPOS_TRABAJO, fotos: fotoRows.map(rowToFoto), checklist: rows[0].checklist || null });
 });
 
 app.post("/api/public/ot/:id/fotos", async (req, res) => {
@@ -1494,8 +1627,16 @@ app.put("/api/public/ot/:id/termino-trabajo", async (req, res) => {
     }
   }
   const idxControlCalidad = STAGES.indexOf("Control de calidad");
-  const { actorNombre } = req.body || {};
-  await pool.query("UPDATE ots SET trabajo_terminado_at=now(), etapa=$1, updated_at=now() WHERE id=$2", [idxControlCalidad, req.params.id]);
+  const { actorNombre, checklist } = req.body || {};
+  // Check list del técnico: obligatorio en Mantención (frenos desde 10.000 km), opcional en
+  // Trabajo general, no aplica al resto. Se valida acá para que no se pueda saltar llamando la API.
+  const vCl = ChecklistLib.validar(PAUTAS, PAUTAS_MANT, existing.tipo, checklist);
+  if (!vCl.ok) return res.status(400).json({ error: "Falta completar el check list: " + vCl.faltan.join(" · ") });
+  let clGuardar = null;
+  if (vCl.mantActiva || vCl.frenosActivo || vCl.generalActivo) {
+    clGuardar = { ...ChecklistLib.sanitizar(PAUTAS, PAUTAS_MANT, checklist, vCl.mantActiva, vCl.frenosActivo, vCl.generalActivo), tecnico: actorNombre || existing.tecnicoTrabajo || "", completadoAt: new Date().toISOString() };
+  }
+  await pool.query("UPDATE ots SET trabajo_terminado_at=now(), etapa=$1, checklist=COALESCE($3::jsonb, checklist), updated_at=now() WHERE id=$2", [idxControlCalidad, req.params.id, clGuardar ? JSON.stringify(clGuardar) : null]);
   if (idxControlCalidad !== existing.etapa) {
     await logCambioEtapa(req.params.id, existing.etapa, idxControlCalidad, actorNombre || existing.tecnicoTrabajo || "", "tecnico");
   }
@@ -1602,6 +1743,9 @@ app.get("/api/public/pantalla", async (req, res) => {
   if (!sucursal || !SUCURSALES.includes(sucursal)) {
     return res.status(400).json({ error: "Falta indicar una sucursal válida en el link", sucursales: SUCURSALES });
   }
+  const kPant = "pantalla:" + sucursal;
+  const pantCache = cacheGet(kPant);
+  if (pantCache) return res.json(pantCache);
   const { rows } = await pool.query("SELECT * FROM ots WHERE sucursal=$1 ORDER BY updated_at DESC", [sucursal]);
   const ots = rows.map(rowToOt).map(o => ({
     numero: o.numero, patente: o.patente, cliente: o.cliente, modelo: o.modelo,
@@ -1625,11 +1769,12 @@ app.get("/api/public/pantalla", async (req, res) => {
     fechaHora: c.fecha_hora ? new Date(c.fecha_hora).toISOString() : ""
   }));
 
-  res.json({ sucursal, ots, citas, stages: STAGES, tipos: TIPOS_TRABAJO });
+  res.json(cacheSet(kPant, { sucursal, ots, citas, stages: STAGES, tipos: TIPOS_TRABAJO }));
 });
 
 app.get("/consulta", (req, res) => { res.sendFile(path.join(__dirname, "public", "consulta.html")); });
 
+app.get("/c/:id", (req, res) => { res.sendFile(path.join(__dirname, "public", "informe-check.html")); });
 app.get("/t/:id", (req, res) => { res.sendFile(path.join(__dirname, "public", "tecnico.html")); });
 app.get("/l/:id", (req, res) => { res.sendFile(path.join(__dirname, "public", "lavado.html")); });
 
@@ -1808,6 +1953,7 @@ app.get("/api/reportes/unidades-excel", requireAuth, requireAdminOJefeTaller, as
 // mes, elegido desde el panel de Citas), con una hoja de resumen de No-Show por mes y sucursal
 // y una hoja de detalle con cada cita.
 app.get("/api/citas/exportar-excel", requireAuth, requireAdmin, async (req, res) => {
+  await marcarNoShowSiHaceFalta();
   const { desde, hasta } = req.query;
   if (!desde || !hasta) return res.status(400).json({ error: "Faltan los parámetros desde/hasta" });
   const { rows } = await pool.query(
@@ -2219,6 +2365,7 @@ app.post("/api/reportes/comparativa-atenciones-excel", requireAuth, requireAdmin
 // trabajo interno (Mantención, FIR, etc.) en vez del texto libre original, que tampoco se guarda
 // tal cual venía en el Excel de carga.
 app.get("/api/reportes/no-show-excel", requireAuth, requireAdminOContactCenter, async (req, res) => {
+  await marcarNoShowSiHaceFalta();
   const acc = await currentUserAccess(req);
   const { desde, hasta } = req.query;
   if (!desde || !hasta) return res.status(400).json({ error: "Faltan los parámetros desde/hasta" });
@@ -2332,17 +2479,47 @@ app.get("/api/reportes/no-show-excel", requireAuth, requireAdminOContactCenter, 
 app.use(express.static(path.join(__dirname, "public")));
 
 const PORT = process.env.PORT || 3000;
-// Cada cierto tiempo, revisa si hay citas "pendiente" que ya pasaron 3 horas de su hora agendada
+// Cada cierto tiempo, revisa si hay citas "pendiente" que ya pasaron 2 horas de su hora agendada
 // y las marca "no_show" — así el % de No-Show en los reportes refleja la realidad, sin depender
-// de que alguien las marque a mano. El color rojo a las 2 horas (en pantalla) es solo un aviso
-// visual anticipado; esto es el cambio de estado real, más conservador (3 horas), para no cerrar
-// una cita de golpe si el cliente todavía puede llegar con bastante atraso.
+// de que alguien las marque a mano. Coincide con el aviso rojo de la pantalla (2 horas).
+// Para cuidar la cuota de la base de datos (Neon, plan gratuito: cada consulta la mantiene
+// despierta y consume cómputo), el barrido corre solo cada 4 horas en segundo plano. Además se
+// ejecuta "al vuelo" cuando alguien abre Citas o descarga un reporte que depende del estado de
+// las citas, con un mínimo de 5 minutos entre ejecuciones — así nadie ve datos desfasados.
+const NOSHOW_INTERVALO_MS = 4 * 60 * 60 * 1000;
+const NOSHOW_MIN_ENTRE_EJECUCIONES_MS = 5 * 60 * 1000;
+let noShowUltimaEjecucion = 0;
+async function marcarNoShowSiHaceFalta() {
+  if (Date.now() - noShowUltimaEjecucion < NOSHOW_MIN_ENTRE_EJECUCIONES_MS) return;
+  await marcarNoShowAutomatico();
+}
+// Horario de atención por sucursal (minutos desde medianoche, hora de Chile). Sin sábado ni domingo.
+// El barrido programado (cada 4 h) solo corre cuando AL MENOS UNA sucursal está abierta, para no
+// despertar la base de datos de noche ni el fin de semana; el barrido "a pedido" al abrir
+// Citas/reportes sigue funcionando siempre.
+const HORARIOS_SUCURSAL = {
+  "Summit Colón": { lj: [8*60, 18*60],       v: [8*60, 17*60] },
+  "Matta":        { lj: [8*60, 18*60],       v: [8*60, 17*60] },
+  "Rancagua":     { lj: [8*60+30, 18*60+30], v: [8*60+30, 17*60+30] },
+  "Calama":       { lj: [8*60+30, 18*60+30], v: [8*60+30, 17*60+30] },
+  "Antofagasta":  { lj: [8*60+30, 18*60+30], v: [8*60+30, 17*60+30] }
+};
+function enHorarioTaller() {
+  const f = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+  const dia = { Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6 }[f.find(x=>x.type==="weekday").value];
+  const min = (parseInt(f.find(x=>x.type==="hour").value, 10) % 24) * 60 + parseInt(f.find(x=>x.type==="minute").value, 10);
+  if (dia < 1 || dia > 5) return false;
+  return Object.values(HORARIOS_SUCURSAL).some(h => { const r = dia === 5 ? h.v : h.lj; return min >= r[0] && min < r[1]; });
+}
+async function marcarNoShowProgramado() { if (enHorarioTaller()) await marcarNoShowAutomatico(); }
 async function marcarNoShowAutomatico() {
+  noShowUltimaEjecucion = Date.now();
   try {
     const { rowCount } = await pool.query(
-      "UPDATE citas SET estado='no_show' WHERE estado='pendiente' AND fecha_hora < now() - interval '3 hours'"
+      "UPDATE citas SET estado='no_show' WHERE estado='pendiente' AND fecha_hora < now() - interval '2 hours'"
     );
-    if (rowCount > 0) console.log(`No-Show automático: ${rowCount} cita(s) marcada(s) tras 3 horas sin llegar.`);
+    if (rowCount > 0) cacheLimpiar();
+    if (rowCount > 0) console.log(`No-Show automático: ${rowCount} cita(s) marcada(s) tras 2 horas sin llegar.`);
   } catch (e) {
     console.error("Error marcando No-Show automático:", e.message);
   }
@@ -2352,7 +2529,7 @@ initDb()
   .then(() => {
     app.listen(PORT, () => console.log(`Seguimiento de OT corriendo en el puerto ${PORT}`));
     marcarNoShowAutomatico();
-    setInterval(marcarNoShowAutomatico, 10 * 60 * 1000); // cada 10 minutos
+    setInterval(marcarNoShowProgramado, NOSHOW_INTERVALO_MS); // cada 4 horas
   })
   .catch(err => {
     console.error("No se pudo inicializar la base de datos:", err.message);
