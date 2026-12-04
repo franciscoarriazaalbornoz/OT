@@ -89,11 +89,31 @@ function cabecera(ot, c, titulo, extra){
     if(m && docSel!=="frenos"){
       const modelo = ChecklistLib.buscarModelo(mant, m.modelo);
       const r = ChecklistLib.itemsParaServicio(pautas, mant, m.modelo, m.km, !!f);
-      let h = cabecera(ot, c, "Informe de mantención", `<div><b>Pauta</b>${ESC(modelo.etiqueta)}</div><div><b>Mantención</b>${m.km===5?"Rev 15 días":(m.km*1000).toLocaleString("es-CL")+" km"}</div>`);
+      let h = cabecera(ot, c, "Informe de mantención", `<div><b>Pauta</b>${ESC(modelo.etiqueta)}</div><div><b>Combustible</b>${ESC(ChecklistLib.combustibleDe(modelo).label)}</div><div><b>Mantención</b>${m.km===5?"Rev 15 días":(m.km*1000).toLocaleString("es-CL")+" km"}</div>`);
       if(r.modo==="hecho"){
-        h += `<h2>Trabajos realizados</h2><table>`;
-        r.requeridos.forEach(x=>{ h += `<tr><td><b>${ESC(x.item.n)}</b>${x.item.d?`<div class="obs">${x.item.pn?"P/N "+ESC(x.item.pn)+" · ":""}${ESC(x.item.d)}</div>`:""}</td><td class="q">${ESC(fmtQ(x.item.q,x.item.u))}</td><td class="est"><span class="chip ${m.hechos[x.key]?"ok":"na"}">${m.hechos[x.key]?"✔ REALIZADO":"—"}</span></td></tr>`; });
-        h += `</table>`;
+        const pt = m.pauta ? { comb:{label:m.pauta.combustible}, filas:m.pauta.filas, periodicos:m.pauta.periodicos||[], notas:m.pauta.notas||{} } : ChecklistLib.pautaParaServicio(pautas, mant, m.modelo, m.km);
+        if(pt){
+          h += `<h2>Pauta de mantenimiento ${(m.km*1000).toLocaleString("es-CL")} km</h2><table><tr><td style="width:26px;color:#888"><b>N°</b></td><td><b>Operación</b></td><td class="est"><b>Acción</b></td><td class="q" style="text-align:left"><b>Meses</b></td></tr>`;
+          let sec="";
+          pt.filas.forEach(f=>{
+            if(f.sec!==sec){ sec=f.sec; h += `<tr><td colspan="4" style="background:#eef0f3;font-weight:800;font-size:11px">${ESC(sec)}</td></tr>`; }
+            h += `<tr><td style="color:#888">${ESC(f.n)}</td><td>${ESC(f.name)}${f.detail?`<div class="obs">${ESC(f.detail)}</div>`:""}</td><td class="est" style="font-weight:800;${f.code==="C"?"color:#C8102E":""}">${ESC(f.accion)}</td><td class="q" style="text-align:left">${ESC(f.meses)}</td></tr>`;
+          });
+          h += `</table>`;
+          const foot = (pt.periodicos.length?`<b>Controles periódicos:</b> ${pt.periodicos.map(ESC).join(" · ")}<br>`:"") + Object.keys(pt.notas).map(k=>ESC(k)+" "+ESC(pt.notas[k])).join("<br>") + `<br>I: Inspeccionar, cambiar y/o corregir según sea necesario · C: Cambiar o reemplazar · R: Realizar<br>Nota: en caso de uso severo se recomienda reducir los periodos de cambio a la mitad.`;
+          h += `<div class="obs" style="margin-top:8px;line-height:1.4">${foot}</div>`;
+        }
+        const obsL = Array.isArray(m.obsPauta) ? m.obsPauta : (m.obsPauta ? [{n:"",t:m.obsPauta}] : []);
+        if(obsL.length){
+          const nom = n => { const f = pt && pt.filas.find(x=>x.n===n); return f ? " — "+f.name : ""; };
+          h += `<h2>Observaciones de la pauta</h2><table>` + obsL.map(o=>`<tr><td style="width:150px"><b>${o.n?"Ítem "+ESC(o.n):"General"}</b><div class="obs">${o.n?ESC(nom(o.n).replace(" — ","")):""}</div></td><td>${ESC(o.t)}</td></tr>`).join("") + `</table>`;
+        }
+        if(m.pautaOk) h += `<div class="sum" style="margin-top:10px"><span class="chip ok">✔ PAUTA REALIZADA</span></div>`;
+        if(r.requeridos.length){
+          h += `<h2>Repuestos e insumos incluidos</h2><table>`;
+          r.requeridos.forEach(x=>{ h += `<tr><td>${ESC(x.item.n)}</td></tr>`; });
+          h += `</table>`;
+        }
       } else {
         const cnt={ok:0,atencion:0,urgente:0,na:0}; r.requeridos.forEach(x=>{const e=m.estados[x.key]; if(cnt[e]!=null)cnt[e]++;});
         h += `<div class="sum"><span class="chip ok">✔ OK: ${cnt.ok}</span><span class="chip atencion">▲ Atención: ${cnt.atencion}</span><span class="chip urgente">✖ Urgente: ${cnt.urgente}</span></div><h2>Inspección Rev 15 días</h2><table>`;

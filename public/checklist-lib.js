@@ -87,7 +87,7 @@
       return { modo: "hecho", requeridos, cubiertosFrenos: [], info: [], notas: {} };
     }
     // 5.000 km: inspección (pauta TCL según tipo de motor; eléctricos usan la de gasolina)
-    const p = pautas[m.comb === "diesel" ? "diesel" : "gasolina"];
+    const p = pautas[combustibleDe(m).id === "diesel" ? "diesel" : "gasolina"];
     const requeridos = [], info = [], cubiertosFrenos = [];
     p.items.forEach((item, key) => {
       if ((item.refs || []).includes("*2")) return;
@@ -97,6 +97,45 @@
       requeridos.push({ key: String(key), item, codigo, naOk: !CORE_RE.test(item.name) });
     });
     return { modo: "inspeccion", requeridos, cubiertosFrenos, info, notas: p.notas || {} };
+  }
+
+
+  // Combustible del modelo: gasolina | diesel | híbrido | eléctrico
+  const HIB_RE = /\bHV\b|HEV|PHEV|HIBRID|HYBRID|PRIUS|\d{3}h/i;
+  function combustibleDe(m) {
+    if (!m) return null;
+    if (m.comb === "ev") return { id: "electrico", label: "Eléctrico" };
+    if (m.comb === "diesel" && !/BENC|GASOL/i.test([m.id, m.etiqueta, m.titulo].join(" "))) return { id: "diesel", label: "Diésel" };
+    if (HIB_RE.test([m.id, m.etiqueta, m.titulo].join(" "))) return { id: "hibrido", label: "Híbrido" };
+    return { id: "gasolina", label: "Gasolina" };
+  }
+  const ACCION = { I: "Inspeccionar", C: "Cambiar", R: "Realizar" };
+  // Pauta oficial (Inspeccionar / Cambiar / Realizar) del modelo para el km elegido, como en el cotizador.
+  function pautaParaServicio(pautas, mant, modeloId, km) {
+    const m = buscarModelo(mant, modeloId); km = Number(km);
+    if (!m || !km) return null;
+    const comb = combustibleDe(m), hib = comb.id === "hibrido" || comb.id === "electrico";
+    const p = pautas[comb.id === "diesel" ? "diesel" : "gasolina"];
+    const txt = [m.id, m.etiqueta, m.titulo].join(" ");
+    const es2wd = /4X2/i.test(txt) && !/4X4/i.test(txt);
+    const filas = [], periodicos = [], usadas = {};
+    let ultN = "";
+    p.items.forEach(item => {
+      if (item.n) ultN = item.n;
+      if ((item.refs || []).includes("*2") && !hib) return;
+      if (/4WD/i.test(item.detail || "") && es2wd) return;
+      const cells = item.cells || {};
+      if (!Object.keys(cells).length) {
+        const t = [item.name.trim(), item.detail, item.rowNote].filter(Boolean).join(" · ");
+        if (item.rowNote) periodicos.push(t);
+        return;
+      }
+      const c = cells[String(km)]; if (!c) return;
+      const code = c.replace(/\s/g, "")[0], refs = c.match(/\*\d/g) || [];
+      refs.concat(item.refs || []).forEach(r => { if (p.notas && p.notas[r]) usadas[r] = p.notas[r]; });
+      filas.push({ n: String(filas.length + 1), sec: item.sec, name: item.name.trim(), detail: item.detail || "", code, accion: ACCION[code] || c, refs, meses: item.meses || "" });
+    });
+    return { comb, filas, periodicos, notas: usadas };
   }
 
   function modoChecklist(tipo) {
@@ -146,9 +185,8 @@
         const frenosAct = frenosObligatorio(km) || f.activo === true;
         const r = itemsParaServicio(pautas, mant, m.modelo, km, frenosAct);
         if (r.modo === "hecho") {
-          const hechos = m.hechos || {};
-          const sin = r.requeridos.filter(x => hechos[x.key] !== true);
-          if (sin.length) faltan.push(`Mantención ${(km * 1000).toLocaleString("es-CL")} km: faltan ${sin.length} ítem(s) por marcar como realizados`);
+          // la pauta y los repuestos son una guía; el técnico solo confirma con un check que realizó la pauta
+          if (m.pautaOk !== true) faltan.push(`Pauta de mantenimiento ${(km * 1000).toLocaleString("es-CL")} km: falta confirmar que fue realizada`);
         } else {
           const estados = m.estados || {};
           const sin = r.requeridos.filter(x => !(ESTADOS.includes(estados[x.key]) && (estados[x.key] !== "na" || x.naOk)));
@@ -177,7 +215,13 @@
       Object.keys(m.hechos || {}).forEach(k => { if (validas.has(k) && m.hechos[k] === true) hechos[k] = true; });
       Object.keys(m.estados || {}).forEach(k => { if (validas.has(k) && ESTADOS.includes(m.estados[k])) estados[k] = m.estados[k]; });
       Object.keys(m.obs || {}).forEach(k => { if (validas.has(k) && String(m.obs[k]).trim()) obs[k] = String(m.obs[k]).trim().slice(0, 200); });
-      out.mantencion = { modelo: modelo.id, km, hechos, estados, obs };
+      out.mantencion = { modelo: modelo.id, km, hechos, estados, obs, pautaOk: km >= 10 && m.pautaOk === true };
+      if (km >= 10) {
+        const lista = Array.isArray(m.obsPauta) ? m.obsPauta : (m.obsPauta ? [{ n: "", t: String(m.obsPauta) }] : []);
+        out.mantencion.obsPauta = lista.map(o => ({ n: String((o && o.n) || "").slice(0, 3), t: String((o && o.t) || "").trim().slice(0, 300) })).filter(o => o.t).slice(0, 20);
+        const pt = pautaParaServicio(pautas, mant, modelo.id, km);
+        if (pt) out.mantencion.pauta = { combustible: pt.comb.label, filas: pt.filas, periodicos: pt.periodicos, notas: pt.notas };
+      }
     }
     if (frenosActivo) {
       const valores = {};
@@ -196,5 +240,5 @@
     return out;
   }
 
-  return { GENERAL_SISTEMAS, GENERAL_RECS, GENERAL_ESTADOS, KMS, ESTADOS, FRENOS_CAMPOS, FRENOS_GRUPOS, frenosValorTexto, buscarRef, frenosLimite, frenosAlerta, frenosLimiteTexto, sugerirRef, frenosObligatorio, buscarModelo, kmsDelModelo, itemsParaServicio, modoChecklist, validar, sanitizar };
+  return { GENERAL_SISTEMAS, GENERAL_RECS, GENERAL_ESTADOS, KMS, ESTADOS, FRENOS_CAMPOS, FRENOS_GRUPOS, frenosValorTexto, buscarRef, frenosLimite, frenosAlerta, frenosLimiteTexto, sugerirRef, frenosObligatorio, buscarModelo, kmsDelModelo, itemsParaServicio, combustibleDe, pautaParaServicio, modoChecklist, validar, sanitizar };
 });

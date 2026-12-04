@@ -7,7 +7,7 @@ let pautas = null;
 let pautasMant = null;
 let frenosRef = null;
 let clGuardadoEnServidor = null;
-let cl = { mantencion: { activo:false, modelo:"", km:"", hechos:{}, estados:{}, obs:{} }, frenos: { activo:false, valores:{}, obs:"" }, general: { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } } };
+let cl = { mantencion: { activo:false, modelo:"", km:"", hechos:{}, estados:{}, obs:{}, pautaOk:false, obsPauta:[] }, frenos: { activo:false, valores:{}, obs:"" }, general: { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } } };
 
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -271,13 +271,29 @@ async function cargarPautas(){
   pautas = await a.json(); pautasMant = await b.json(); frenosRef = await c.json();
 }
 function clGuardarBorrador(){ try{ localStorage.setItem("cl2_"+otId, JSON.stringify(cl)); }catch(e){} }
-function sugerirModelo(){
-  // Si el modelo escrito en la OT coincide con un solo modelo de la pauta, lo deja preseleccionado.
+// Filtra las listas por el modelo escrito en la OT (p. ej. "HILUX" → solo versiones Hilux).
+// Si nada calza, deja la lista completa. El técnico siempre puede pedir "ver todos".
+let verTodosModelos = false, verTodasRefs = false, frenoVista = null;
+const FREN_UNIDADES = [
+  { id:"fl", titulo:"Rueda delantera izquierda", ids:["neu_fl","gri_fl","cor_fl","glo_fl","dan_fl","tin_fl","tfi_fl"] },
+  { id:"fr", titulo:"Rueda delantera derecha", ids:["neu_fr","gri_fr","cor_fr","glo_fr","dan_fr","tin_fr","tfi_fr"] },
+  { id:"rl", titulo:"Rueda trasera izquierda", ids:["neu_rl","gri_rl","cor_rl","glo_rl","dan_rl","tin_rl","tfi_rl"] },
+  { id:"rr", titulo:"Rueda trasera derecha", ids:["neu_rr","gri_rr","cor_rr","glo_rr","dan_rr","tin_rr","tfi_rr"] },
+  { id:"ejeD", titulo:"Eje delantero: pastillas y discos", ids:["pas_del","dis_del"] },
+  { id:"ejeT", titulo:"Eje trasero: pastillas/balatas y discos/tambores", ids:["pas_tras","dis_tras"] },
+  { id:"otros", titulo:"Batería y próxima inspección", ids:["bateria","carga","prox_pas","prox_dis"] }
+];
+function filtrarPorOt(lista, texto){
   const toks = String(ot.modelo||"").toUpperCase().split(/[^A-Z0-9.]+/).filter(t=>t.length>=3);
-  if(!toks.length) return "";
-  const c = pautasMant.modelos.filter(m=>{ const e=(m.etiqueta+" "+m.titulo).toUpperCase(); return toks.every(t=>e.includes(t)); });
-  return c.length === 1 ? c[0].id : "";
+  if(!toks.length) return lista;
+  const txt = x => texto(x).toUpperCase();
+  let c = lista.filter(x=>toks.every(t=>txt(x).includes(t)));
+  if(!c.length) c = lista.filter(x=>toks.some(t=>t !== "NEW" && txt(x).includes(t)));
+  return c.length ? c : lista;
 }
+const modelosCandidatos = ()=> filtrarPorOt(pautasMant.modelos, x=>x.etiqueta+" "+x.titulo+" "+x.id);
+const refsCandidatas = ()=> filtrarPorOt(frenosRef, x=>x.etiqueta);
+function sugerirModelo(){ const c = modelosCandidatos(); return c.length === 1 ? c[0].id : ""; }
 async function clCargarEstado(){
   try{ await cargarPautas(); }catch(e){ return; }
   let borrador = null;
@@ -285,12 +301,12 @@ async function clCargarEstado(){
   if(borrador && borrador.mantencion && borrador.frenos){ cl = borrador; if(!cl.general) cl.general = { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } }; return; }
   const g = clGuardadoEnServidor;
   if(g && (g.mantencion || g.frenos)){
-    if(g.mantencion) cl.mantencion = { activo:true, modelo:g.mantencion.modelo, km:String(g.mantencion.km), hechos:g.mantencion.hechos||{}, estados:g.mantencion.estados||{}, obs:g.mantencion.obs||{} };
+    if(g.mantencion) cl.mantencion = { activo:true, modelo:g.mantencion.modelo, km:String(g.mantencion.km), hechos:g.mantencion.hechos||{}, estados:g.mantencion.estados||{}, obs:g.mantencion.obs||{}, pautaOk:g.mantencion.pautaOk===true, obsPauta:Array.isArray(g.mantencion.obsPauta)?g.mantencion.obsPauta:[] };
     if(g.frenos) cl.frenos = { activo:true, valores:g.frenos.valores||{}, obs:g.frenos.obs||"" };
   } else if(!cl.mantencion.modelo){
     cl.mantencion.modelo = sugerirModelo();
   }
-  if(!cl.frenos.valores.ref){ const r = ChecklistLib.sugerirRef(frenosRef, ot.modelo); if(r) cl.frenos.valores.ref = r; }
+  if(!cl.frenos.valores.ref){ const rc = refsCandidatas(); if(rc.length === 1 && frenosRef.length > 1) cl.frenos.valores.ref = rc[0].id; }
 }
 
 const ST_LABEL = { ok:"✔ OK", atencion:"▲ Atención", urgente:"✖ Urgente", na:"— N/A" };
@@ -326,25 +342,45 @@ function renderChecklist(marcarFaltantes){
     html += `<label class="cl-toggle"><input type="checkbox" id="cl_tgMant" ${m.activo ? "checked" : ""}> Incluir pauta de mantención</label>`;
   }
   if(mantActiva){
-    const opts = marca => pautasMant.modelos.filter(x=>x.marca===marca).map(x=>`<option value="${escapeHtml(x.id)}" ${m.modelo===x.id?"selected":""}>${escapeHtml(x.etiqueta)}</option>`).join("");
+    let cands = verTodosModelos ? pautasMant.modelos : modelosCandidatos();
+    if(m.modelo && !cands.some(x=>x.id===m.modelo)){ verTodosModelos = true; cands = pautasMant.modelos; }
+    const filtrado = !verTodosModelos && cands.length < pautasMant.modelos.length;
+    const optHtml = x=>`<option value="${escapeHtml(x.id)}" ${m.modelo===x.id?"selected":""}>${escapeHtml(x.etiqueta)}</option>`;
+    const opts = marca => cands.filter(x=>x.marca===marca).map(optHtml).join("");
+    const selModelo = filtrado ? cands.map(optHtml).join("") : `<optgroup label="Toyota">${opts("Toyota")}</optgroup><optgroup label="Lexus">${opts("Lexus")}</optgroup>`;
     const kms = modelo ? ChecklistLib.kmsDelModelo(modelo) : [];
     html += `<div class="cl-sub" style="${obligatorio ? "border-top:none;padding-top:0;margin-top:0;" : ""}">Pauta de mantención</div>
       <div class="cl-sel">
-        <div><label>Modelo</label><select id="cl_modelo"><option value="">Selecciona…</option><optgroup label="Toyota">${opts("Toyota")}</optgroup><optgroup label="Lexus">${opts("Lexus")}</optgroup></select></div>
+        <div><label>Modelo</label><select id="cl_modelo"><option value="">Selecciona…</option>${selModelo}</select>${filtrado ? `<a href="#" class="cl-vt" id="cl_vtModelos">Mostrar todos los modelos</a>` : ""}</div>
         <div><label>Kilometraje</label><select id="cl_km" ${modelo ? "" : "disabled"}><option value="">Selecciona…</option>${kms.map(k=>`<option value="${k}" ${String(k)===String(m.km)?"selected":""}>${k===5 ? "Rev 15 días" : (k*1000).toLocaleString("es-CL")+" km"}</option>`).join("")}</select></div>
       </div>`;
+    if(modelo){ const cb = ChecklistLib.combustibleDe(modelo); html += `<div class="cl-comb cl-comb-${cb.id}">Combustible: <b>${cb.label}</b></div>`; }
     const r = kmOk ? ChecklistLib.itemsParaServicio(pautas, pautasMant, m.modelo, kmNum, frenosActivo) : null;
     if(r && r.modo === "hecho"){
       const hechos = m.hechos;
-      html += `<div class="cl-note" style="margin:6px 0 8px;">Lo que se realiza en la mantención de ${(kmNum*1000).toLocaleString("es-CL")} km — ${escapeHtml(modelo.etiqueta)}</div>`;
-      r.requeridos.forEach(x=>{
-        const falta = marcarFaltantes && hechos[x.key] !== true;
-        html += `<label class="cl-item cl-hecho ${falta ? "falta" : ""}"><input type="checkbox" data-hecho="${x.key}" ${hechos[x.key]===true?"checked":""}>
-          <div><div class="cl-name">${escapeHtml(x.item.n)} <span class="cl-code">${escapeHtml(fmtCant(x.item.q, x.item.u))}</span></div>
-          <div class="cl-det">${x.item.pn ? "P/N " + escapeHtml(x.item.pn) + " · " : ""}${escapeHtml(x.item.d||"")}</div></div></label>`;
-      });
+      const pt = ChecklistLib.pautaParaServicio(pautas, pautasMant, m.modelo, kmNum);
+      if(pt){
+        const cnt = { I:0, C:0, R:0 }; pt.filas.forEach(f=>{ if(cnt[f.code]!=null) cnt[f.code]++; });
+        let sec = "";
+        const filas = pt.filas.map(f=>{
+          const h = f.sec !== sec ? `<div class="cl-psec">${escapeHtml(f.sec)}</div>` : ""; sec = f.sec;
+          return h + `<div class="cl-prow"><span class="cl-pn">${escapeHtml(f.n)}</span><div class="cl-pname">${escapeHtml(f.name)}${f.detail ? `<small>${escapeHtml(f.detail)}</small>` : ""}</div><span class="cl-pa cl-pa-${f.code}">${f.accion}</span></div>`;
+        }).join("");
+        const notas = Object.keys(pt.notas).map(k=>`<div>${escapeHtml(k)} ${escapeHtml(pt.notas[k])}</div>`).join("");
+        html += `<details class="cl-pauta"><summary>Pauta de mantenimiento ${(kmNum*1000).toLocaleString("es-CL")} km · ${pt.filas.length} puntos<span>${cnt.C} cambiar · ${cnt.I} inspeccionar · ${cnt.R} realizar</span></summary>
+          <div class="cl-note" style="margin:4px 0 6px;">Guía de lo que se realiza en esta mantención (solo informativo).</div>${filas}
+          ${pt.periodicos.length ? `<div class="cl-pfoot"><b>Controles periódicos:</b> ${pt.periodicos.map(escapeHtml).join(" · ")}</div>` : ""}
+          ${notas ? `<div class="cl-pfoot">${notas}</div>` : ""}
+          <div class="cl-pfoot">I: Inspeccionar, cambiar y/o corregir según sea necesario · C: Cambiar o reemplazar · R: Realizar</div></details>`;
+      }
+      html += `<div class="cl-note" style="margin:8px 0 4px;"><b>Repuestos e insumos a reemplazar</b> (ayuda):</div><ul class="cl-info">${r.requeridos.map(x=>`<li>${escapeHtml(x.item.n)}</li>`).join("")}</ul>`;
+      html += `<label class="cl-item cl-hecho cl-pautaok ${marcarFaltantes && m.pautaOk !== true ? "falta" : ""}"><input type="checkbox" id="cl_pautaOk" ${m.pautaOk===true?"checked":""}><div><div class="cl-name">Pauta de mantenimiento ${(kmNum*1000).toLocaleString("es-CL")} km realizada</div><div class="cl-det">Marca cuando hayas completado la pauta</div></div></label>`;
+      const obsL = Array.isArray(m.obsPauta) ? m.obsPauta : [];
+      html += `<div class="cl-field"><label>Observaciones de la pauta (opcional)</label>
+        <select id="cl_obsN"><option value="">General (sin ítem)</option>${pt ? pt.filas.map(f=>`<option value="${f.n}">${f.n}. ${escapeHtml(f.name.slice(0,48))}</option>`).join("") : ""}</select>
+        <div class="cl-row" style="margin-top:6px;"><input id="cl_obsT" maxlength="300" placeholder="Escribe la observación"><button type="button" class="cl-nuevo" id="cl_obsAdd">Agregar</button></div>
+        ${obsL.map((o,i)=>`<div class="cl-obsit"><span><b>${o.n ? "Ítem " + escapeHtml(o.n) : "General"}:</b> ${escapeHtml(o.t)}</span><button type="button" data-obsdel="${i}" aria-label="Quitar">✕</button></div>`).join("")}</div>`;
       if(!r.requeridos.length) html += `<div class="cl-note">Esta mantención no tiene repuestos ni insumos en la pauta; solo mano de obra.</div>`;
-      html += `<button type="button" class="cl-all" id="cl_todos">Marcar todo como realizado</button>`;
     } else if(r && r.modo === "inspeccion"){
       html += `<div class="cl-note" style="margin:6px 0 8px;">Rev 15 días: solo inspección.</div>`;
       r.requeridos.forEach(x=>{
@@ -369,25 +405,67 @@ function renderChecklist(marcarFaltantes){
     html += `<label class="cl-toggle"><input type="checkbox" id="cl_tgFren" ${f.activo ? "checked" : ""}> Incluir check de frenos</label>`;
   }
   if(frenosActivo){
-    html += `<div class="cl-sub">Check de frenos, torque y neumáticos${frenosForzado ? "" : " (opcional)"}</div>`;
+    html += `<div class="cl-sub" id="frenoTop">Check de frenos, torque y neumáticos${frenosForzado ? "" : " (opcional)"}</div>`;
     const ref = ChecklistLib.buscarRef(frenosRef, f.valores.ref);
-    ChecklistLib.FRENOS_GRUPOS.forEach(g=>{
-      html += `${g.titulo === "Rueda delantera izquierda" ? `<div class="cl-grp">Recuerda el sentido de apriete de las tuercas</div><img src="/images/frenos-apriete.png" class="cl-ref" alt="">` : ""}<div class="cl-grp">${escapeHtml(g.titulo)}</div>${g.img ? `<img src="${g.img}" class="cl-ref" alt="">` : ""}`;
-      g.campos.forEach(c=>{
+    let refLista = verTodasRefs ? frenosRef : refsCandidatas();
+    if(f.valores.ref && f.valores.ref !== "ninguna" && !refLista.some(r=>r.id===f.valores.ref)){ verTodasRefs = true; refLista = frenosRef; }
+    const refFiltrada = !verTodasRefs && refLista.length < frenosRef.length;
+    const todos = ChecklistLib.FRENOS_GRUPOS.reduce((a,g)=>a.concat(g.campos),[]);
+    const campo = id => todos.find(c=>c.id===id);
+    const unidades = FREN_UNIDADES.map(u=>Object.assign({}, u, { campos: u.ids.map(campo) }));
+    const listo = u => u.campos.every(c=>c.opcional || String(f.valores[c.id]||"").trim());
+    const refVal = f.valores.ref || "";
+    html += `<div class="cl-field ${marcarFaltantes && !refVal ? "falta" : ""}"><label>Modelo / versión (define los mínimos)</label><select data-fren-ref><option value="">Selecciona…</option>${refLista.map(r=>`<option value="${r.id}" ${refVal===r.id?"selected":""}>${escapeHtml(r.etiqueta)}</option>`).join("")}<option value="ninguna" ${refVal==="ninguna"?"selected":""}>Sin referencia (no está en la lista)</option></select>${refFiltrada ? `<a href="#" class="cl-vt" id="cl_vtRefs">Mostrar todas las referencias</a>` : ""}</div>`;
+    const u = unidades.find(x=>x.id===frenoVista);
+    if(!u){
+      const st = id => { const x = unidades.find(q=>q.id===id); return listo(x) ? "ok" : (marcarFaltantes ? "mal" : ""); };
+      const hechas = unidades.filter(listo).length;
+      html += `<div class="cl-note" style="margin:4px 0 6px;">Toca cada rueda, eje o la batería para completar sus datos. <b>${hechas} de ${unidades.length}</b> listos.</div>
+        <svg viewBox="0 0 300 430" class="cl-car" role="img" aria-label="Vehículo">
+          <rect x="82" y="22" width="136" height="386" rx="46" fill="#E9EAEE" stroke="#8A8D96" stroke-width="3"/>
+          <path d="M104 118 Q150 96 196 118 L190 168 Q150 158 110 168 Z" fill="#B9C6D6" stroke="#8A8D96" stroke-width="2"/>
+          <path d="M108 292 Q150 304 192 292 L198 338 Q150 352 102 338 Z" fill="#B9C6D6" stroke="#8A8D96" stroke-width="2"/>
+          <rect x="102" y="178" width="96" height="104" rx="14" fill="#F6F7F9" stroke="#B3B6BE" stroke-width="2"/>
+          <g class="cl-u ${st("ejeD")}" data-unit="ejeD"><rect x="104" y="72" width="92" height="30" rx="8"/><text x="150" y="92" text-anchor="middle">EJE DEL.</text></g>
+          <g class="cl-u ${st("ejeT")}" data-unit="ejeT"><rect x="104" y="352" width="92" height="30" rx="8"/><text x="150" y="372" text-anchor="middle">EJE TRAS.</text></g>
+          <g class="cl-u ${st("otros")}" data-unit="otros"><rect x="106" y="212" width="88" height="36" rx="8"/><text x="150" y="235" text-anchor="middle">BATERÍA</text></g>
+          <g class="cl-u cl-w ${st("fl")}" data-unit="fl"><rect x="22" y="60" width="52" height="98" rx="12"/><text x="48" y="116" text-anchor="middle">DEL.</text><text x="48" y="130" text-anchor="middle">IZQ.</text></g>
+          <g class="cl-u cl-w ${st("fr")}" data-unit="fr"><rect x="226" y="60" width="52" height="98" rx="12"/><text x="252" y="116" text-anchor="middle">DEL.</text><text x="252" y="130" text-anchor="middle">DER.</text></g>
+          <g class="cl-u cl-w ${st("rl")}" data-unit="rl"><rect x="22" y="290" width="52" height="98" rx="12"/><text x="48" y="346" text-anchor="middle">TRAS.</text><text x="48" y="360" text-anchor="middle">IZQ.</text></g>
+          <g class="cl-u cl-w ${st("rr")}" data-unit="rr"><rect x="226" y="290" width="52" height="98" rx="12"/><text x="252" y="346" text-anchor="middle">TRAS.</text><text x="252" y="360" text-anchor="middle">DER.</text></g>
+        </svg>
+        <div class="cl-leg"><span class="ok">✔ Completo</span><span>Pendiente</span></div>
+        <img src="/images/frenos-apriete.png" class="cl-ref" alt="Secuencia de apriete"><div class="cl-note" style="text-align:center;">Recuerda el sentido de apriete de las tuercas</div>
+        <div class="cl-note">(*) La duración de los componentes de freno depende de la forma de conducción, que difiere a los kilómetros recorridos.</div>
+        <div class="cl-field"><label>Observaciones (opcional)</label><input data-fren-obs value="${escapeHtml(f.obs||"")}"></div>`;
+    } else {
+      html += `<div id="frenoPanel" class="cl-panel"><div class="cl-panel-hd"><b>${escapeHtml(u.titulo)}</b></div>`;
+      if(u.id === "ejeD" || u.id === "ejeT") html += `<div style="display:flex;gap:6px;"><img src="/images/frenos-pastillas.png" class="cl-ref" alt="" style="flex:1;min-width:0;max-height:100px"><img src="/images/frenos-discos.png" class="cl-ref" alt="" style="flex:1;min-width:0;max-height:100px"></div>`;
+      const esEje = u.id === "ejeD" || u.id === "ejeT";
+      u.campos.forEach(c=>{
         const val = f.valores[c.id] || "";
+        if(esEje){
+          const tras = u.id === "ejeT", esPas = c.id.indexOf("pas_") === 0;
+          const nom = esPas ? (ref && ref.tambor && tras ? "Balatas" : "Pastillas") : (ref && ref.tambor && tras ? "Tambores" : "Discos");
+          const lm = ref && c.lim ? ref[c.lim] : null;
+          const lt = c.lim ? ChecklistLib.frenosLimiteTexto(ref, c) : "";
+          const al = c.lim ? ChecklistLib.frenosAlerta(ref, c, val) : "";
+          const vacio = marcarFaltantes && !val;
+          html += `<div class="cl-field ${vacio ? "falta" : ""}"><label>${nom} (mm) <span class="cl-lim">${lt ? "· " + escapeHtml(lt) : ""}</span></label><div class="cl-row"><input type="number" step="any" inputmode="decimal" data-fren="${c.id}" value="${escapeHtml(val)}" placeholder="mm">${lm && lm.std != null ? `<button type="button" class="cl-nuevo" data-fren-std="${c.id}" data-std="${lm.std}">Nuevo<br><small>${String(lm.std).replace(".", ",")}</small></button>` : ""}</div><div class="cl-alerta" id="al_${c.id}">${escapeHtml(al)}</div></div>`;
+          return;
+        }
         const vacio = marcarFaltantes && !c.opcional && !val;
         let ctl = "";
-        if(c.tipo === "ref") ctl = `<select data-fren-ref><option value="">Selecciona…</option>${frenosRef.map(r=>`<option value="${r.id}" ${val===r.id?"selected":""}>${escapeHtml(r.etiqueta)}</option>`).join("")}<option value="ninguna" ${val==="ninguna"?"selected":""}>Sin referencia (no está en la lista)</option></select>`;
-        else if(c.tipo === "mm" || c.tipo === "nm" || c.tipo === "km") ctl = `<input type="number" step="any" inputmode="decimal" data-fren="${c.id}" value="${escapeHtml(val)}" placeholder="${c.tipo === "km" ? "km" : c.tipo}">`;
+        if(c.tipo === "mm" || c.tipo === "nm" || c.tipo === "km") ctl = `<input type="number" step="any" inputmode="decimal" data-fren="${c.id}" value="${escapeHtml(val)}" placeholder="${c.tipo === "km" ? "km" : c.tipo}">`;
         else if(c.tipo === "brm") ctl = `<div class="cl-seg">${[["B","Bueno"],["R","Regular"],["M","Malo"]].map(([k,t])=>`<button type="button" class="${val===k?"on":""}" data-frs="${c.id}" data-v="${k}">${t}</button>`).join("")}</div>`;
         else ctl = `<div class="cl-seg">${[["si","Sí"],["no","No"]].map(([k,t])=>`<button type="button" class="${val===k?"on":""}" data-frs="${c.id}" data-v="${k}">${t}</button>`).join("")}</div>`;
         const lt = c.lim ? ChecklistLib.frenosLimiteTexto(ref, c) : "";
         const al = c.lim ? ChecklistLib.frenosAlerta(ref, c, val) : "";
         html += `<div class="cl-field ${vacio ? "falta" : ""}"><label>${escapeHtml(c.label)}${lt ? ` <span class="cl-lim">· ${escapeHtml(lt)}</span>` : ""}</label>${ctl}${c.lim ? `<div class="cl-alerta" id="al_${c.id}">${escapeHtml(al)}</div>` : ""}</div>`;
       });
-    });
-    html += `<div class="cl-note">(*) La duración de los componentes de freno depende de la forma de conducción, que difiere a los kilómetros recorridos.</div>`;
-    html += `<div class="cl-field"><label>Observaciones (opcional)</label><input data-fren-obs value="${escapeHtml(f.obs||"")}"></div>`;
+      if(u.id === "fl" || u.id === "fr" || u.id === "rl" || u.id === "rr") html += `<div class="cl-note">Grietas, cortes, globo y daño vienen en "No": cambia solo lo que encuentres.</div>`;
+      html += `<button type="button" class="cl-all cl-listo" id="cl_volverAuto">${listo(u) ? "✔ Listo, volver al vehículo" : "Volver al vehículo"}</button></div>`;
+    }
   }
 
   const v = ChecklistLib.validar(pautas, pautasMant, ot.tipo, cl);
@@ -398,20 +476,28 @@ function renderChecklist(marcarFaltantes){
   const on = (id, ev, fn) => { const el = document.getElementById(id); if(el) el.addEventListener(ev, fn); };
   on("cl_tgMant", "change", e=>{ cl.mantencion.activo = e.target.checked; clGuardarBorrador(); renderChecklist(); });
   on("cl_tgFren", "change", e=>{ cl.frenos.activo = e.target.checked; clGuardarBorrador(); renderChecklist(); });
-  on("cl_modelo", "change", e=>{ Object.assign(cl.mantencion, { modelo:e.target.value, km:"", hechos:{}, estados:{}, obs:{} }); clGuardarBorrador(); renderChecklist(); });
-  on("cl_km", "change", e=>{ Object.assign(cl.mantencion, { km:e.target.value, hechos:{}, estados:{}, obs:{} }); clGuardarBorrador(); renderChecklist(); });
-  on("cl_todos", "click", ()=>{
-    const r = ChecklistLib.itemsParaServicio(pautas, pautasMant, m.modelo, kmNum, frenosActivo);
-    r.requeridos.forEach(x=>{ cl.mantencion.hechos[x.key] = true; }); clGuardarBorrador(); renderChecklist();
-  });
-  box.querySelectorAll("[data-hecho]").forEach(c=>c.addEventListener("change", ()=>{ cl.mantencion.hechos[c.dataset.hecho] = c.checked; clGuardarBorrador(); renderChecklist(); }));
+  on("cl_vtModelos", "click", e=>{ e.preventDefault(); verTodosModelos = true; renderChecklist(); });
+  on("cl_vtRefs", "click", e=>{ e.preventDefault(); verTodasRefs = true; renderChecklist(); });
+  on("cl_obsAdd", "click", ()=>{ const tx = document.getElementById("cl_obsT").value.trim(); if(!tx) return; if(!Array.isArray(cl.mantencion.obsPauta)) cl.mantencion.obsPauta = []; cl.mantencion.obsPauta.push({ n: document.getElementById("cl_obsN").value, t: tx }); clGuardarBorrador(); renderChecklist(); });
+  box.querySelectorAll("[data-obsdel]").forEach(bt=>bt.addEventListener("click", ()=>{ cl.mantencion.obsPauta.splice(Number(bt.dataset.obsdel),1); clGuardarBorrador(); renderChecklist(); }));
+  on("cl_pautaOk", "change", e=>{ cl.mantencion.pautaOk = e.target.checked; clGuardarBorrador(); renderChecklist(); });
+  on("cl_modelo", "change", e=>{ Object.assign(cl.mantencion, { modelo:e.target.value, km:"", hechos:{}, estados:{}, obs:{}, pautaOk:false, obsPauta:[] }); clGuardarBorrador(); renderChecklist(); });
+  on("cl_km", "change", e=>{ Object.assign(cl.mantencion, { km:e.target.value, hechos:{}, estados:{}, obs:{}, pautaOk:false, obsPauta:[] }); clGuardarBorrador(); renderChecklist(); });
   box.querySelectorAll(".cl-btn").forEach(b=>b.addEventListener("click", ()=>{
     cl.mantencion.estados[b.dataset.key] = b.dataset.st;
     if(b.dataset.st === "ok" || b.dataset.st === "na") delete cl.mantencion.obs[b.dataset.key];
     clGuardarBorrador(); renderChecklist();
   }));
   box.querySelectorAll("[data-obs]").forEach(i=>i.addEventListener("input", ()=>{ cl.mantencion.obs[i.dataset.obs] = i.value; clGuardarBorrador(); }));
+  box.querySelectorAll("[data-unit]").forEach(g=>g.addEventListener("click", ()=>{
+    frenoVista = g.dataset.unit;
+    const un = FREN_UNIDADES.find(x=>x.id===frenoVista);
+    if(["fl","fr","rl","rr"].includes(frenoVista)) ["gri_","cor_","glo_","dan_"].forEach(pf=>{ const id = pf + frenoVista; if(!cl.frenos.valores[id]) cl.frenos.valores[id] = "no"; });
+    clGuardarBorrador(); renderChecklist(); const t = document.getElementById("frenoPanel"); if(t) t.scrollIntoView({block:"start"});
+  }));
+  on("cl_volverAuto", "click", ()=>{ frenoVista = null; renderChecklist(); const t = document.getElementById("frenoTop"); if(t) t.scrollIntoView({block:"start"}); });
   const selRef = box.querySelector("[data-fren-ref]"); if(selRef) selRef.addEventListener("change", ()=>{ cl.frenos.valores.ref = selRef.value; clGuardarBorrador(); renderChecklist(); });
+  box.querySelectorAll("[data-fren-std]").forEach(bt=>bt.addEventListener("click", ()=>{ cl.frenos.valores[bt.dataset.frenStd] = bt.dataset.std; clGuardarBorrador(); renderChecklist(); }));
   box.querySelectorAll("[data-frs]").forEach(bt=>bt.addEventListener("click", ()=>{ cl.frenos.valores[bt.dataset.frs] = bt.dataset.v; clGuardarBorrador(); renderChecklist(); }));
   box.querySelectorAll("[data-fren]").forEach(i=>i.addEventListener("input", ()=>{
     cl.frenos.valores[i.dataset.fren] = i.value; clGuardarBorrador();
