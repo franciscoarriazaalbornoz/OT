@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe de check list</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;margin:0;background:#f3f2ee;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  .page{max-width:820px;margin:0 auto;background:#fff;padding:26px 30px 40px;}
+  .top{display:block;text-align:center;border-bottom:3px solid #EB0A1E;padding-bottom:10px;}
+  .top .flogo{height:34px;display:block;margin:0 0 4px auto}
+  .brand{font-size:22px;font-weight:800;letter-spacing:-.5px;}.brand small{display:block;font-size:11px;font-weight:600;color:#666;letter-spacing:1px;}
+  h1{font-size:18px;margin:0;text-align:center}
+  .meta{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 14px;margin:14px 0;font-size:12.5px;}
+  .meta b{display:block;font-size:10px;color:#666;text-transform:uppercase;letter-spacing:.4px;}
+  .sum{display:flex;gap:10px;margin:8px 0 14px;flex-wrap:wrap}
+  .sum span{font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:8px;border:1.5px solid #999}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.5px;background:#1a1a1a;color:#fff;padding:6px 10px;margin:18px 0 0;}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  td{padding:7px 8px;border-bottom:1px solid #ddd;vertical-align:top;}
+  td.est{width:128px;white-space:nowrap}
+  .chip{display:inline-block;font-weight:800;font-size:12px;padding:3px 9px;border-radius:6px;border:1.5px solid #999;}
+  .chip.ok{background:#E4F1EA;color:#0F5A38;border-color:#0F5A38}
+  .chip.atencion{background:#FFF1C9;color:#6b4a00;border:1.5px dashed #8A6500}
+  .chip.urgente{background:#F8D7DE;color:#7a0c26;border:3px double #7a0c26}
+  .chip.na{background:#eee;color:#555}
+  .obs{font-size:11.5px;color:#555;margin-top:2px}
+  .sec{background:#ECEBE6;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+  .doc{page-break-after:always}
+  .doc:last-child{page-break-after:auto}
+  .firma{margin-top:44px;display:flex;gap:40px;font-size:11px;color:#555}.firma div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center}
+  .tabs{display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px}.tabs a{font-size:13px;font-weight:700;padding:8px 14px;border-radius:8px;background:#fff;border:1.5px solid #bbb;color:#333;text-decoration:none}
+  td.q{width:90px;white-space:nowrap;text-align:right}
+  .fpage{border:1.5px solid #222;font-size:10.5px;color:#111;background:#fff}
+  .ftop{background:#f1f1f1;text-align:center;padding:8px 10px;border-bottom:1px solid #222;position:relative}.ftop h1{font-size:15px;margin:4px 0 0;text-align:center}.flogo{height:34px;display:block;margin:0 0 2px auto}
+  .fmeta{display:flex;border-bottom:1px solid #222}.fmeta div{flex:1;padding:6px 10px;font-size:13px}.fmeta div+div{border-left:1px solid #222}
+  .fmeta2{padding:3px 10px;border-bottom:1px solid #222;font-size:10px;color:#444}
+  .f2{display:flex;border-bottom:1px solid #222}.fcell{flex:1;padding:6px 8px}.fcell+.fcell{border-left:1px solid #222}
+  .ftt{font-weight:800;text-align:center;font-size:10.5px;margin-bottom:5px}
+  .fcols{display:flex;gap:8px}.fcol{flex:1}.fhd{border:1px solid #222;text-align:center;font-weight:700;padding:2px;margin-bottom:4px;font-size:10px}
+  .frow{display:flex;align-items:center;gap:4px;margin-bottom:4px}.frow>span,.frow>b{flex:1;font-size:9.5px}
+  .fb{min-width:44px;min-height:19px;border:1px solid #222;text-align:center;font-weight:700;padding:1px 3px;font-size:11px}.fb.mal{color:#B8143C;border-color:#B8143C;background:#FFF1F3}
+  .fal{color:#B8143C;font-weight:800;font-size:9px;margin:-2px 0 3px}.prox{margin-top:2px}.prox .fb{min-width:90px}
+  .fimg{display:block;width:78%;margin:8px auto 2px;border:2px solid #222;border-radius:8px}
+  .fbrm{width:190px;margin:0 auto}
+  .fapr{display:flex;align-items:center;gap:14px;padding:10px 12px;border-bottom:1px solid #222}.faprt{border:1.5px solid #222;padding:12px;font-size:13px;width:200px}.fapr img{height:62px;flex:1;object-fit:contain}
+  .fwheel{flex:1;padding:6px 8px}.fwheel+.fwheel{border-left:1px solid #222}.fhd2{text-align:center;font-weight:800;margin-bottom:5px;font-size:11px}
+  .fwr{display:flex;gap:6px}.ftq{width:90px}.ftq span{font-size:9px;font-weight:700;display:block;text-align:center}.ftq>div{margin-bottom:8px}
+  .fsn{display:flex;gap:4px;font-size:8.5px;text-align:center}.fsn span{flex:1}.fsn i{width:44px;font-style:normal}
+  .frow.prof>span{flex:0 0 auto;margin-right:6px}
+  .fbat{padding:6px 10px;border-bottom:1px solid #222;font-size:11px;min-height:34px}.fbat b{font-size:10px}
+  .fobs{padding:6px 10px;border-bottom:1px solid #222;font-size:11px}.ffoot{text-align:center;font-size:8.5px;padding:5px;border-bottom:1px solid #222}
+  .fpage .firma{margin:26px 14px 14px}
+  @media print{.fpage{break-inside:avoid}}
+  .foot{margin-top:18px;font-size:11px;color:#666;line-height:1.5}
+  .actions{max-width:820px;margin:12px auto;text-align:right;padding:0 10px}
+  button{font-size:14px;font-weight:700;padding:10px 18px;border-radius:8px;border:none;background:#EB0A1E;color:#fff;cursor:pointer}
+  @page{size:A4;margin:9mm}
+  @media print{
+    body{background:#fff} .actions{display:none} .page{padding:0;max-width:none}
+    .doc{break-after:page;page-break-after:always} .doc:last-child{break-after:auto;page-break-after:auto}
+    .doc:not(:has(.fpage)){font-size:10px}
+    .doc:not(:has(.fpage)) .top{padding-bottom:6px}
+    .doc:not(:has(.fpage)) .top .flogo{height:30px}
+    .doc:not(:has(.fpage)) h1{font-size:15px}
+    .doc:not(:has(.fpage)) .meta{margin:8px 0;gap:4px 10px;font-size:10.5px}
+    .doc:not(:has(.fpage)) h2{margin:8px 0 0;padding:3px 8px;font-size:10px}
+    .doc:not(:has(.fpage)) table{font-size:10px}
+    .doc:not(:has(.fpage)) td{padding:2.5px 6px}
+    .doc:not(:has(.fpage)) .obs{font-size:9px;margin-top:0}
+    .doc:not(:has(.fpage)) .sum{margin:6px 0}
+    .doc:not(:has(.fpage)) .firma{margin-top:18px}
+    tr{break-inside:avoid}
+    .doc{zoom:var(--pz,1)}
+    .doc:not(:has(.fpage)) td{padding:1.5px 6px}
+  }
+</style>
+</head>
+<body>
+<div class="actions"><div class="tabs" id="tabs"></div><button onclick="window.print()">🖨 Imprimir / Guardar como PDF</button></div>
+<div class="page" id="page"><p>Cargando…</p></div>
+<script src="/checklist-lib.js"></script>
+<script>
+const otId = location.pathname.split("/c/")[1].split("?")[0];
+const docSel = new URLSearchParams(location.search).get("doc") || "";
+const ESC = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LABEL = { ok:"✔ OK", atencion:"▲ ATENCIÓN", urgente:"✖ URGENTE", na:"— N/A" };
+const fmtQ = (q,u)=> q==null||q==="" ? "" : (Math.round(q*100)/100).toString().replace(".",",")+" "+String(u||"").toLowerCase();
+function cabecera(ot, c, titulo, extra){
+  const fecha = c.completadoAt ? new Date(c.completadoAt).toLocaleString("es-CL",{dateStyle:"short",timeStyle:"short"}) : "";
+  return `<div class="top"><img src="/images/frenos-logo.png" class="flogo" alt="Summit Motors Toyota"><h1>${ESC(titulo)}</h1></div>
+    <div class="meta">
+      <div><b>OT</b>${ESC(ot.numero)}</div><div><b>Patente</b>${ESC(ot.patente)}</div><div><b>Vehículo</b>${ESC(ot.modelo||"")}</div>
+      <div><b>Cliente</b>${ESC(ot.cliente||"")}</div><div><b>Sucursal</b>${ESC(ot.sucursal)}</div><div><b>Fecha</b>${ESC(fecha)}</div>
+      <div><b>Técnico</b>${ESC(c.tecnico||"")}</div>${extra||""}</div>`;
+}
+(async()=>{
+  const page = document.getElementById("page");
+  try{
+    const [r1, r2, r3, r4] = await Promise.all([fetch("/api/public/ot/"+otId), fetch("/pautas.json"), fetch("/pautas-mant.json"), fetch("/frenos-ref.json")]);
+    if(!r1.ok) throw 0;
+    const d = await r1.json(), pautas = await r2.json(), mant = await r3.json(), refs = await r4.json();
+    const ot = d.ot, c = d.checklist;
+    if(!c){ page.innerHTML = "<p>Esta OT todavía no tiene un check list registrado.</p>"; return; }
+    const m = c.mantencion, f = c.frenos, gen = c.general;
+    const docs = [];
+    document.getElementById("tabs").innerHTML = [m?["mant","Mantención"]:null, f?["frenos","Frenos"]:null, gen?["general","Check general"]:null].filter(Boolean)
+      .concat(m&&f?[["","Ambos"]]:[]).map(([k,t])=>`<a href="?doc=${k}">${t}</a>`).join("");
+    if(m && docSel!=="frenos"){
+      const modelo = ChecklistLib.buscarModelo(mant, m.modelo);
+      const r = ChecklistLib.itemsParaServicio(pautas, mant, m.modelo, m.km, !!f);
+      let h = cabecera(ot, c, "Informe de mantención", `<div><b>Pauta</b>${ESC(modelo.etiqueta)}</div><div><b>Combustible</b>${ESC(ChecklistLib.combustibleDe(modelo).label)}</div><div><b>Mantención</b>${m.km===5?"Rev 15 días":(m.km*1000).toLocaleString("es-CL")+" km"}</div>`);
+      if(r.modo==="hecho"){
+        const pt = m.pauta ? { comb:{label:m.pauta.combustible}, filas:m.pauta.filas, periodicos:m.pauta.periodicos||[], notas:m.pauta.notas||{} } : ChecklistLib.pautaParaServicio(pautas, mant, m.modelo, m.km);
+        if(pt){
+          h += `<h2>Pauta de mantenimiento ${(m.km*1000).toLocaleString("es-CL")} km</h2><table><tr><td style="width:26px;color:#888"><b>N°</b></td><td><b>Operación</b></td><td class="est"><b>Acción</b></td><td class="q" style="text-align:left"><b>Meses</b></td></tr>`;
+          let sec="";
+          pt.filas.forEach(f=>{
+            if(f.sec!==sec){ sec=f.sec; h += `<tr><td colspan="4" style="background:#eef0f3;font-weight:800;font-size:11px">${ESC(sec)}</td></tr>`; }
+            h += `<tr><td style="color:#888">${ESC(f.n)}</td><td>${ESC(f.name)}${f.detail?`<div class="obs">${ESC(f.detail)}</div>`:""}</td><td class="est" style="font-weight:800;${f.code==="C"?"color:#C8102E":""}">${ESC(f.accion)}</td><td class="q" style="text-align:left">${ESC(f.meses)}</td></tr>`;
+          });
+          h += `</table>`;
+          const foot = (pt.periodicos.length?`<b>Controles periódicos:</b> ${pt.periodicos.map(ESC).join(" · ")}<br>`:"") + Object.keys(pt.notas).map(k=>ESC(k)+" "+ESC(pt.notas[k])).join("<br>") + `<br>I: Inspeccionar, cambiar y/o corregir según sea necesario · C: Cambiar o reemplazar · R: Realizar<br>Nota: en caso de uso severo se recomienda reducir los periodos de cambio a la mitad.`;
+          h += `<div class="obs" style="margin-top:8px;line-height:1.4">${foot}</div>`;
+        }
+        const obsL = Array.isArray(m.obsPauta) ? m.obsPauta : (m.obsPauta ? [{n:"",t:m.obsPauta}] : []);
+        if(obsL.length){
+          const nom = n => { const f = pt && pt.filas.find(x=>x.n===n); return f ? " — "+f.name : ""; };
+          h += `<h2>Observaciones de la pauta</h2><table>` + obsL.map(o=>`<tr><td style="width:150px"><b>${o.n?"Ítem "+ESC(o.n):"General"}</b><div class="obs">${o.n?ESC(nom(o.n).replace(" — ","")):""}</div></td><td>${ESC(o.t)}</td></tr>`).join("") + `</table>`;
+        }
+        if(m.pautaOk) h += `<div class="sum" style="margin-top:10px"><span class="chip ok">✔ PAUTA REALIZADA</span></div>`;
+        if(r.requeridos.length) h += `<h2>Repuestos e insumos incluidos</h2><div class="obs" style="font-size:12px;color:#222;padding:5px 8px;line-height:1.4">${r.requeridos.map(x=>ESC(x.item.n)).join(" · ")}</div>`;
+      } else {
+        const cnt={ok:0,atencion:0,urgente:0,na:0}; r.requeridos.forEach(x=>{const e=m.estados[x.key]; if(cnt[e]!=null)cnt[e]++;});
+        h += `<div class="sum"><span class="chip ok">✔ OK: ${cnt.ok}</span><span class="chip atencion">▲ Atención: ${cnt.atencion}</span><span class="chip urgente">✖ Urgente: ${cnt.urgente}</span></div><h2>Inspección Rev 15 días</h2><table>`;
+        r.requeridos.forEach(x=>{ const e=m.estados[x.key]||""; h += `<tr><td>${ESC(x.item.name)}${m.obs&&m.obs[x.key]?`<div class="obs">Obs.: ${ESC(m.obs[x.key])}</div>`:""}</td><td class="est"><span class="chip ${e}">${LABEL[e]||"—"}</span></td></tr>`; });
+        h += `</table><div class="foot">✔ OK = sin observaciones · ▲ ATENCIÓN = conviene corregir pronto · ✖ URGENTE = requiere acción inmediata · — N/A = no aplica.</div>`;
+      }
+      h += `<div class="firma"><div>Técnico</div><div>Control de calidad</div></div>`;
+      docs.push(h);
+    }
+    if(f && docSel!=="mant"){
+      const V = f.valores||{}, ref = ChecklistLib.buscarRef(refs, V.ref);
+      const fecha = c.completadoAt ? new Date(c.completadoAt).toLocaleDateString("es-CL") : "";
+      const num = x => (x==null||x==="") ? "" : String(x).replace(".", ",");
+      const box = (t, cls) => `<div class="fb ${cls||""}">${t||"&nbsp;"}</div>`;
+      const medida = (id, lim) => { // valor medido + mínimo de fábrica, en rojo si incumple
+        const cp = {id, lim, tipo:"mm"}; const al = ChecklistLib.frenosAlerta(ref, cp, V[id]); const l = ChecklistLib.frenosLimite(ref, cp);
+        return `<div class="fcol"><div class="fhd">${id.endsWith("del")?"Eje Delantero":"Eje Trasero"}</div>
+          <div class="frow"><span>Valor mín Medido</span>${box(ESC(num(V[id])), al?"mal":"")}</div>
+          <div class="frow"><span>${l&&l.max?"Medición máxima":"Medición mínima"}</span>${box(l?ESC(num(l.valor)):"")}</div>${al?`<div class="fal">✖ ${l&&l.max?"Sobre el máximo":"Bajo el mínimo"}</div>`:""}</div>`; };
+      const prox = id => `<div class="frow prox"><span>Próxima inspección (*)</span>${box(V[id]?ESC(Number(V[id]).toLocaleString("es-CL"))+" km":"")}</div>`;
+      const brm = id => ["B:Bueno","R:Regular","M:Malo"].map(x=>{const [k,t]=x.split(":"); return `<div class="frow"><b>${t}</b>${box(V[id]===k?"X":"")}</div>`;}).join("");
+      const sn = (k, id) => `<div class="frow"><span>${k}</span>${box(V[id]==="si"?"X":"")}${box(V[id]==="no"?"X":"")}</div>`;
+      const rueda = (k, nombre) => `<div class="fwheel"><div class="fhd2">${nombre}</div>
+        <div class="fwr"><div style="flex:1"><div class="frow prof"><span>Profundidad</span>${box(V["neu_"+k]?ESC(num(V["neu_"+k]))+" mm":"")}</div>
+          <div class="fsn"><span></span><i>SI</i><i>NO</i></div>${sn("Grietas","gri_"+k)}${sn("Cortes","cor_"+k)}${sn("Globo","glo_"+k)}
+          <div class="fsn"><span></span><i>SI</i><i>NO</i></div>${sn("Daño en pernos y tuercas","dan_"+k)}</div>
+          <div class="ftq"><div><span>Torque Inicial</span>${box(V["tin_"+k]?ESC(num(V["tin_"+k]))+" Nm":"")}</div><div><span>Torque Final</span>${box(V["tfi_"+k]?ESC(num(V["tfi_"+k]))+" Nm":"")}</div></div></div></div>`;
+      let h = `<div class="fpage"><div class="ftop"><img src="/images/frenos-logo.png" class="flogo"><h1>Check estado de Frenos / Torque de Tuercas de Rueda / Estado de Neumáticos</h1></div>
+        <div class="fmeta"><div><b>OT</b> ${ESC(ot.numero)}</div><div><b>Fecha</b> ${ESC(fecha)}</div></div>
+        <div class="fmeta2">${ESC(ot.patente)} · ${ESC(ot.modelo||"")} · ${ESC(ot.sucursal)}</div>
+        <div class="f2"><div class="fcell"><div class="ftt">MEDICION DE PASTILLAS / BALATAS</div><div class="fcols">${medida("pas_del","pasDel")}${medida("pas_tras","tras1")}</div>${prox("prox_pas")}<img src="/images/frenos-pastillas.png" class="fimg"></div>
+          <div class="fcell"><div class="ftt">MEDICION DE DISCOS / TAMBORES</div><div class="fcols">${medida("dis_del","disDel")}${medida("dis_tras","tras2")}</div>${prox("prox_dis")}<img src="/images/frenos-discos.png" class="fimg"></div></div>
+        <div class="f2"><div class="fcell"><div class="ftt">Check Estado de Batería</div><div class="fbrm">${brm("bateria")}</div></div><div class="fcell"><div class="ftt">Estado Sistema de carga (Alternador)</div><div class="fbrm">${brm("carga")}</div></div></div>
+        <div class="fbat"><b>Comentarios batería / alternador / otros:</b> ${ESC(f.batObs||"")}</div>
+        <div class="fapr"><div class="faprt">Recuerda el sentido de apriete de las tuercas</div><img src="/images/frenos-apriete.png"></div>
+        <div class="f2">${rueda("fl","Rueda delantera LH")}${rueda("fr","Delantero Derecho")}</div><div class="f2">${rueda("rl","Trasero Izquierdo")}${rueda("rr","Trasero Derecho")}</div>
+        ${f.obs?`<div class="fobs"><b>Observaciones:</b> ${ESC(f.obs)}</div>`:""}
+        <div class="ffoot">* La duración de los componentes de freno dependerá de la forma de conducción, la cual difiere a kilómetros recorridos.</div>
+        <div class="firma"><div>Técnico: ${ESC(c.tecnico||"")}</div><div>Control de calidad</div></div></div>`;
+      docs.push(h);
+    }
+    if(gen && (docSel===""||docSel==="general")){
+      let h = cabecera(ot, c, "Check general", "");
+      const cnt={ok:0,atencion:0,urgente:0}; ChecklistLib.GENERAL_SISTEMAS.forEach(x=>{const e=gen.estados[x.id]; if(cnt[e]!=null)cnt[e]++;});
+      h += `<div class="sum"><span class="chip ok">✔ Buen estado: ${cnt.ok}</span><span class="chip atencion">▲ Desgaste normal: ${cnt.atencion}</span><span class="chip urgente">✖ Requiere atención: ${cnt.urgente}</span></div><h2>Estado por sistema</h2><table>`;
+      ChecklistLib.GENERAL_SISTEMAS.forEach((x,i)=>{ const e=gen.estados[x.id]||""; h += `<tr><td>${i+1}. ${ESC(x.label)}${gen.obs&&gen.obs[x.id]?`<div class="obs">Obs.: ${ESC(gen.obs[x.id])}</div>`:""}</td><td class="est"><span class="chip ${e}">${ESC(ChecklistLib.GENERAL_ESTADOS[e]||"—")}</span></td></tr>`; });
+      h += `</table>`;
+      ChecklistLib.GENERAL_RECS.forEach(x=>{ h += `<h2>${ESC(x.label)} <span style="font-weight:400;text-transform:none">(${ESC(x.sub)})</span></h2><div style="border:1px solid #bbb;min-height:34px;padding:7px 9px;font-size:12px">${ESC((gen.recs||{})[x.id]||"—")}</div>`; });
+      h += `<div class="foot">✔ Buen estado · ▲ Desgaste normal a considerar · ✖ Requiere atención porque impacta seguridad o funcionamiento. *Airbags: inspección visual.</div><div class="firma"><div>Técnico</div><div>Control de calidad</div></div>`;
+      docs.push(h);
+    }
+    page.innerHTML = docs.map(x=>`<div class="doc">${x}</div>`).join("");
+    page.querySelectorAll(".doc").forEach(d=>{ if(d.querySelector(".fpage")) return; const n = d.querySelectorAll("tr").length + (d.querySelector(".obs[style*='line-height']") ? 3 : 0); d.style.setProperty("--pz", String(Math.min(1, Math.max(.6, 36 / n)))); });
+    document.title = "Check list OT " + ot.numero + " - " + ot.patente;
+  }catch(e){ page.innerHTML = "<p>No se encontró el informe.</p>"; }
+})();
+</script>
+</body>
+</html>
