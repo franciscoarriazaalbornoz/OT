@@ -3,6 +3,11 @@ let ot = null;
 let stages = [];
 let fotos = [];
 let intervaloCuentaRegresiva = null;
+let pautas = null;
+let pautasMant = null;
+let frenosRef = null;
+let clGuardadoEnServidor = null;
+let cl = { mantencion: { activo:false, modelo:"", km:"", hechos:{}, estados:{}, obs:{} }, frenos: { activo:false, valores:{}, obs:"" }, general: { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } } };
 
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -93,6 +98,8 @@ async function load(){
     if(!res.ok) throw new Error("not found");
     const data = await res.json();
     ot = data.ot; stages = data.stages; fotos = data.fotos || [];
+    clGuardadoEnServidor = data.checklist || null;
+    await clCargarEstado();
 
     const savedActor = sessionStorage.getItem("ot-actor-nombre");
     await loadRoster();
@@ -106,6 +113,7 @@ async function load(){
 
     render();
     renderFotos();
+    renderChecklist();
     document.getElementById("loading").style.display = "none";
     document.getElementById("content").style.display = "block";
   }catch(e){
@@ -201,6 +209,7 @@ document.getElementById("inicioTrabajoBtn").addEventListener("click", async ()=>
     if(!res.ok) throw new Error(data.error || "No se pudo guardar");
     ot = data.ot;
     render();
+    renderChecklist();
     msg.textContent = "Inicio de trabajo registrado ✓";
     msg.className = "msg ok";
   }catch(e){
@@ -217,15 +226,24 @@ document.getElementById("terminoTrabajoBtn").addEventListener("click", async ()=
     return;
   }
   try{
+    await cargarPautas();
+    const v = ChecklistLib.validar(pautas, pautasMant, ot.tipo, cl);
+    if(!v.ok){
+      renderChecklist(true);
+      document.getElementById("checklistBox").scrollIntoView({ behavior:"smooth", block:"start" });
+      throw new Error("Falta completar el check list: " + v.faltan.join(" · "));
+    }
     const res = await fetch(`/api/public/ot/${otId}/termino-trabajo`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ actorNombre: actor })
+      body: JSON.stringify({ actorNombre: actor, checklist: cl })
     });
     const data = await res.json();
     if(!res.ok) throw new Error(data.error || "No se pudo guardar");
     ot = data.ot;
+    if(v.mantActiva || v.frenosActivo || v.generalActivo){ clGuardadoEnServidor = { mantencion: v.mantActiva ? {} : null, frenos: v.frenosActivo ? {} : null, general: v.generalActivo ? {} : null }; try{ localStorage.removeItem("cl2_"+otId); }catch(e){} }
     render();
+    renderChecklist();
     msg.textContent = "Término de trabajo registrado ✓";
     msg.className = "msg ok";
   }catch(e){
@@ -241,3 +259,198 @@ document.getElementById("fotoInput").addEventListener("change", (e)=>{
 });
 
 load();
+
+
+// ───────── Check list del técnico ─────────
+// Mantención ≥10.000 km: la pauta del cotizador (solo lo que se hace en ese servicio) → "Realizado".
+// Primer servicio (5.000 km): inspección con semáforo. Frenos: documento aparte (obligatorio desde 10.000 km).
+// Mientras trabaja, lo que marca se guarda solo en este celular; al "Finalizar trabajo" se envía todo junto.
+async function cargarPautas(){
+  if(pautas && pautasMant && frenosRef) return;
+  const [a, b, c] = await Promise.all([fetch("/pautas.json"), fetch("/pautas-mant.json"), fetch("/frenos-ref.json")]);
+  pautas = await a.json(); pautasMant = await b.json(); frenosRef = await c.json();
+}
+function clGuardarBorrador(){ try{ localStorage.setItem("cl2_"+otId, JSON.stringify(cl)); }catch(e){} }
+function sugerirModelo(){
+  // Si el modelo escrito en la OT coincide con un solo modelo de la pauta, lo deja preseleccionado.
+  const toks = String(ot.modelo||"").toUpperCase().split(/[^A-Z0-9.]+/).filter(t=>t.length>=3);
+  if(!toks.length) return "";
+  const c = pautasMant.modelos.filter(m=>{ const e=(m.etiqueta+" "+m.titulo).toUpperCase(); return toks.every(t=>e.includes(t)); });
+  return c.length === 1 ? c[0].id : "";
+}
+async function clCargarEstado(){
+  try{ await cargarPautas(); }catch(e){ return; }
+  let borrador = null;
+  try{ const r = localStorage.getItem("cl2_"+otId); if(r) borrador = JSON.parse(r); }catch(e){}
+  if(borrador && borrador.mantencion && borrador.frenos){ cl = borrador; if(!cl.general) cl.general = { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } }; return; }
+  const g = clGuardadoEnServidor;
+  if(g && (g.mantencion || g.frenos)){
+    if(g.mantencion) cl.mantencion = { activo:true, modelo:g.mantencion.modelo, km:String(g.mantencion.km), hechos:g.mantencion.hechos||{}, estados:g.mantencion.estados||{}, obs:g.mantencion.obs||{} };
+    if(g.frenos) cl.frenos = { activo:true, valores:g.frenos.valores||{}, obs:g.frenos.obs||"" };
+  } else if(!cl.mantencion.modelo){
+    cl.mantencion.modelo = sugerirModelo();
+  }
+  if(!cl.frenos.valores.ref){ const r = ChecklistLib.sugerirRef(frenosRef, ot.modelo); if(r) cl.frenos.valores.ref = r; }
+}
+
+const ST_LABEL = { ok:"✔ OK", atencion:"▲ Atención", urgente:"✖ Urgente", na:"— N/A" };
+function fmtCant(q, u){ if(q==null || q==="") return ""; return (Math.round(q*100)/100).toString().replace(".",",") + " " + (u||"").toLowerCase(); }
+
+function renderChecklist(marcarFaltantes){
+  const box = document.getElementById("checklistBox");
+  const links = document.getElementById("verInformeLink");
+  const modo = ChecklistLib.modoChecklist(ot.tipo);
+  const hayGuardado = !!(clGuardadoEnServidor && (clGuardadoEnServidor.guardado || clGuardadoEnServidor.mantencion || clGuardadoEnServidor.frenos));
+  links.style.display = hayGuardado ? "block" : "none";
+  document.getElementById("lnkMant").href = "/c/" + otId + "?doc=mant";
+  document.getElementById("lnkFren").href = "/c/" + otId + "?doc=frenos";
+  document.getElementById("lnkGen").href = "/c/" + otId + "?doc=general";
+  document.getElementById("lnkGen").style.display = (clGuardadoEnServidor && clGuardadoEnServidor.general) ? "block" : "none";
+  document.getElementById("lnkMant").style.display = (clGuardadoEnServidor && (clGuardadoEnServidor.guardado || clGuardadoEnServidor.mantencion)) ? "block" : "none";
+  document.getElementById("lnkFren").style.display = (clGuardadoEnServidor && (clGuardadoEnServidor.guardado || clGuardadoEnServidor.frenos)) ? "block" : "none";
+  if(modo === "ninguno" || !ot.trabajoIniciadoAt || !pautas || !pautasMant || !frenosRef){ box.style.display = "none"; return; }
+  if(modo === "general"){ renderGeneral(box, marcarFaltantes); return; }
+  const scrollY = window.scrollY;
+  box.style.display = "block";
+  const m = cl.mantencion, f = cl.frenos;
+  const obligatorio = modo === "obligatorio";
+  const mantActiva = obligatorio || m.activo;
+  const kmNum = Number(m.km);
+  const modelo = ChecklistLib.buscarModelo(pautasMant, m.modelo);
+  const kmOk = !!modelo && ChecklistLib.kmsDelModelo(modelo).includes(kmNum);
+  const frenosForzado = mantActiva && kmOk && ChecklistLib.frenosObligatorio(kmNum);
+  const frenosActivo = frenosForzado || f.activo;
+  let html = `<div class="cl-title"><span>Check list</span><span class="cl-tag ${obligatorio ? "" : "opt"}">${obligatorio ? "Obligatorio" : "Opcional"}</span></div>`;
+
+  if(!obligatorio){
+    html += `<label class="cl-toggle"><input type="checkbox" id="cl_tgMant" ${m.activo ? "checked" : ""}> Incluir pauta de mantención</label>`;
+  }
+  if(mantActiva){
+    const opts = marca => pautasMant.modelos.filter(x=>x.marca===marca).map(x=>`<option value="${escapeHtml(x.id)}" ${m.modelo===x.id?"selected":""}>${escapeHtml(x.etiqueta)}</option>`).join("");
+    const kms = modelo ? ChecklistLib.kmsDelModelo(modelo) : [];
+    html += `<div class="cl-sub" style="${obligatorio ? "border-top:none;padding-top:0;margin-top:0;" : ""}">Pauta de mantención</div>
+      <div class="cl-sel">
+        <div><label>Modelo</label><select id="cl_modelo"><option value="">Selecciona…</option><optgroup label="Toyota">${opts("Toyota")}</optgroup><optgroup label="Lexus">${opts("Lexus")}</optgroup></select></div>
+        <div><label>Kilometraje</label><select id="cl_km" ${modelo ? "" : "disabled"}><option value="">Selecciona…</option>${kms.map(k=>`<option value="${k}" ${String(k)===String(m.km)?"selected":""}>${k===5 ? "Rev 15 días" : (k*1000).toLocaleString("es-CL")+" km"}</option>`).join("")}</select></div>
+      </div>`;
+    const r = kmOk ? ChecklistLib.itemsParaServicio(pautas, pautasMant, m.modelo, kmNum, frenosActivo) : null;
+    if(r && r.modo === "hecho"){
+      const hechos = m.hechos;
+      html += `<div class="cl-note" style="margin:6px 0 8px;">Lo que se realiza en la mantención de ${(kmNum*1000).toLocaleString("es-CL")} km — ${escapeHtml(modelo.etiqueta)}</div>`;
+      r.requeridos.forEach(x=>{
+        const falta = marcarFaltantes && hechos[x.key] !== true;
+        html += `<label class="cl-item cl-hecho ${falta ? "falta" : ""}"><input type="checkbox" data-hecho="${x.key}" ${hechos[x.key]===true?"checked":""}>
+          <div><div class="cl-name">${escapeHtml(x.item.n)} <span class="cl-code">${escapeHtml(fmtCant(x.item.q, x.item.u))}</span></div>
+          <div class="cl-det">${x.item.pn ? "P/N " + escapeHtml(x.item.pn) + " · " : ""}${escapeHtml(x.item.d||"")}</div></div></label>`;
+      });
+      if(!r.requeridos.length) html += `<div class="cl-note">Esta mantención no tiene repuestos ni insumos en la pauta; solo mano de obra.</div>`;
+      html += `<button type="button" class="cl-all" id="cl_todos">Marcar todo como realizado</button>`;
+    } else if(r && r.modo === "inspeccion"){
+      html += `<div class="cl-note" style="margin:6px 0 8px;">Rev 15 días: solo inspección.</div>`;
+      r.requeridos.forEach(x=>{
+        const est = m.estados[x.key];
+        const falta = marcarFaltantes && !est;
+        const botones = ["ok","atencion","urgente"].concat(x.naOk ? ["na"] : []);
+        html += `<div class="cl-item ${falta ? "falta" : ""}">
+          <div class="cl-name"><span class="cl-code">${escapeHtml(x.codigo)}</span>${escapeHtml(x.item.name)}</div>
+          ${x.item.detail ? `<div class="cl-det">${escapeHtml(x.item.detail)}</div>` : ""}
+          <div class="cl-btns">${botones.map(b=>`<button type="button" class="cl-btn ${b} ${est===b?"on":""}" data-key="${x.key}" data-st="${b}">${ST_LABEL[b]}</button>`).join("")}</div>
+          ${(est==="atencion"||est==="urgente") ? `<input class="cl-obs" data-obs="${x.key}" placeholder="Observación (opcional)" value="${escapeHtml(m.obs[x.key]||"")}">` : ""}
+        </div>`;
+      });
+      if(r.cubiertosFrenos.length) html += `<div class="cl-note">Frenos se registran en el check de frenos.</div>`;
+    }
+  }
+
+  if(mantActiva && kmOk && !frenosForzado){
+    html += `<label class="cl-toggle"><input type="checkbox" id="cl_tgFren" ${f.activo ? "checked" : ""}> Incluir check de frenos (opcional en este servicio)</label>`;
+  }
+  if(!mantActiva && !obligatorio){
+    html += `<label class="cl-toggle"><input type="checkbox" id="cl_tgFren" ${f.activo ? "checked" : ""}> Incluir check de frenos</label>`;
+  }
+  if(frenosActivo){
+    html += `<div class="cl-sub">Check de frenos, torque y neumáticos${frenosForzado ? "" : " (opcional)"}</div>`;
+    const ref = ChecklistLib.buscarRef(frenosRef, f.valores.ref);
+    ChecklistLib.FRENOS_GRUPOS.forEach(g=>{
+      html += `${g.titulo === "Rueda delantera izquierda" ? `<div class="cl-grp">Recuerda el sentido de apriete de las tuercas</div><img src="/images/frenos-apriete.png" class="cl-ref" alt="">` : ""}<div class="cl-grp">${escapeHtml(g.titulo)}</div>${g.img ? `<img src="${g.img}" class="cl-ref" alt="">` : ""}`;
+      g.campos.forEach(c=>{
+        const val = f.valores[c.id] || "";
+        const vacio = marcarFaltantes && !c.opcional && !val;
+        let ctl = "";
+        if(c.tipo === "ref") ctl = `<select data-fren-ref><option value="">Selecciona…</option>${frenosRef.map(r=>`<option value="${r.id}" ${val===r.id?"selected":""}>${escapeHtml(r.etiqueta)}</option>`).join("")}<option value="ninguna" ${val==="ninguna"?"selected":""}>Sin referencia (no está en la lista)</option></select>`;
+        else if(c.tipo === "mm" || c.tipo === "nm" || c.tipo === "km") ctl = `<input type="number" step="any" inputmode="decimal" data-fren="${c.id}" value="${escapeHtml(val)}" placeholder="${c.tipo === "km" ? "km" : c.tipo}">`;
+        else if(c.tipo === "brm") ctl = `<div class="cl-seg">${[["B","Bueno"],["R","Regular"],["M","Malo"]].map(([k,t])=>`<button type="button" class="${val===k?"on":""}" data-frs="${c.id}" data-v="${k}">${t}</button>`).join("")}</div>`;
+        else ctl = `<div class="cl-seg">${[["si","Sí"],["no","No"]].map(([k,t])=>`<button type="button" class="${val===k?"on":""}" data-frs="${c.id}" data-v="${k}">${t}</button>`).join("")}</div>`;
+        const lt = c.lim ? ChecklistLib.frenosLimiteTexto(ref, c) : "";
+        const al = c.lim ? ChecklistLib.frenosAlerta(ref, c, val) : "";
+        html += `<div class="cl-field ${vacio ? "falta" : ""}"><label>${escapeHtml(c.label)}${lt ? ` <span class="cl-lim">· ${escapeHtml(lt)}</span>` : ""}</label>${ctl}${c.lim ? `<div class="cl-alerta" id="al_${c.id}">${escapeHtml(al)}</div>` : ""}</div>`;
+      });
+    });
+    html += `<div class="cl-note">(*) La duración de los componentes de freno depende de la forma de conducción, que difiere a los kilómetros recorridos.</div>`;
+    html += `<div class="cl-field"><label>Observaciones (opcional)</label><input data-fren-obs value="${escapeHtml(f.obs||"")}"></div>`;
+  }
+
+  const v = ChecklistLib.validar(pautas, pautasMant, ot.tipo, cl);
+  html += `<div class="cl-prog" style="color:${v.ok ? "#0F5A38" : "#B8143C"}">${v.ok ? "✔ Check list completo" : v.faltan.map(escapeHtml).join("<br>")}</div>`;
+  box.innerHTML = html;
+  window.scrollTo(0, scrollY);
+
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if(el) el.addEventListener(ev, fn); };
+  on("cl_tgMant", "change", e=>{ cl.mantencion.activo = e.target.checked; clGuardarBorrador(); renderChecklist(); });
+  on("cl_tgFren", "change", e=>{ cl.frenos.activo = e.target.checked; clGuardarBorrador(); renderChecklist(); });
+  on("cl_modelo", "change", e=>{ Object.assign(cl.mantencion, { modelo:e.target.value, km:"", hechos:{}, estados:{}, obs:{} }); clGuardarBorrador(); renderChecklist(); });
+  on("cl_km", "change", e=>{ Object.assign(cl.mantencion, { km:e.target.value, hechos:{}, estados:{}, obs:{} }); clGuardarBorrador(); renderChecklist(); });
+  on("cl_todos", "click", ()=>{
+    const r = ChecklistLib.itemsParaServicio(pautas, pautasMant, m.modelo, kmNum, frenosActivo);
+    r.requeridos.forEach(x=>{ cl.mantencion.hechos[x.key] = true; }); clGuardarBorrador(); renderChecklist();
+  });
+  box.querySelectorAll("[data-hecho]").forEach(c=>c.addEventListener("change", ()=>{ cl.mantencion.hechos[c.dataset.hecho] = c.checked; clGuardarBorrador(); renderChecklist(); }));
+  box.querySelectorAll(".cl-btn").forEach(b=>b.addEventListener("click", ()=>{
+    cl.mantencion.estados[b.dataset.key] = b.dataset.st;
+    if(b.dataset.st === "ok" || b.dataset.st === "na") delete cl.mantencion.obs[b.dataset.key];
+    clGuardarBorrador(); renderChecklist();
+  }));
+  box.querySelectorAll("[data-obs]").forEach(i=>i.addEventListener("input", ()=>{ cl.mantencion.obs[i.dataset.obs] = i.value; clGuardarBorrador(); }));
+  const selRef = box.querySelector("[data-fren-ref]"); if(selRef) selRef.addEventListener("change", ()=>{ cl.frenos.valores.ref = selRef.value; clGuardarBorrador(); renderChecklist(); });
+  box.querySelectorAll("[data-frs]").forEach(bt=>bt.addEventListener("click", ()=>{ cl.frenos.valores[bt.dataset.frs] = bt.dataset.v; clGuardarBorrador(); renderChecklist(); }));
+  box.querySelectorAll("[data-fren]").forEach(i=>i.addEventListener("input", ()=>{
+    cl.frenos.valores[i.dataset.fren] = i.value; clGuardarBorrador();
+    const campo = ChecklistLib.FRENOS_CAMPOS.concat(ChecklistLib.FRENOS_GRUPOS.reduce((a,g)=>a.concat(g.campos),[])).find(c=>c.id===i.dataset.fren);
+    const alEl = document.getElementById("al_"+i.dataset.fren);
+    if(alEl && campo) alEl.textContent = ChecklistLib.frenosAlerta(ChecklistLib.buscarRef(frenosRef, cl.frenos.valores.ref), campo, i.value);
+    const p = box.querySelector(".cl-prog"); const vv = ChecklistLib.validar(pautas, pautasMant, ot.tipo, cl);
+    p.style.color = vv.ok ? "#0F5A38" : "#B8143C"; p.innerHTML = vv.ok ? "✔ Check list completo" : vv.faltan.map(escapeHtml).join("<br>");
+  }));
+  const fo = box.querySelector("[data-fren-obs]"); if(fo) fo.addEventListener("input", ()=>{ cl.frenos.obs = fo.value; clGuardarBorrador(); });
+}
+
+// Check general (trabajos generales): opcional, semáforo en 9 sistemas + 3 recomendaciones.
+function renderGeneral(box, marcarFaltantes){
+  const scrollY = window.scrollY, g = cl.general;
+  box.style.display = "block";
+  let html = `<div class="cl-title"><span>Check general</span><span class="cl-tag opt">Opcional</span></div>
+    <label class="cl-toggle"><input type="checkbox" id="cg_tg" ${g.activo ? "checked" : ""}> Realizar check general</label>`;
+  if(g.activo){
+    html += `<div class="cl-note" style="margin:4px 0 8px;">✔ Buen estado · ▲ Desgaste normal a considerar · ✖ Requiere atención (impacta seguridad o funcionamiento)</div>`;
+    ChecklistLib.GENERAL_SISTEMAS.forEach(x=>{
+      const est = g.estados[x.id], falta = marcarFaltantes && !est;
+      html += `<div class="cl-item ${falta ? "falta" : ""}"><div class="cl-name">${escapeHtml(x.label)}</div>
+        <div class="cl-btns">${["ok","atencion","urgente"].map(b=>`<button type="button" class="cl-btn ${b} ${est===b?"on":""}" data-gk="${x.id}" data-st="${b}">${ChecklistLib.GENERAL_ESTADOS[b]}</button>`).join("")}</div>
+        ${(est==="atencion"||est==="urgente") ? `<input class="cl-obs" data-gobs="${x.id}" placeholder="Observación (opcional)" value="${escapeHtml(g.obs[x.id]||"")}">` : ""}</div>`;
+    });
+    ChecklistLib.GENERAL_RECS.forEach(x=>{
+      html += `<div class="cl-field"><label>${escapeHtml(x.label)} <span class="cl-lim">· ${escapeHtml(x.sub)}</span></label><input data-grec="${x.id}" value="${escapeHtml(g.recs[x.id]||"")}"></div>`;
+    });
+    const v = ChecklistLib.validar(pautas, pautasMant, ot.tipo, cl);
+    html += `<div class="cl-prog" style="color:${v.ok ? "#0F5A38" : "#B8143C"}">${v.ok ? "✔ Check general completo" : v.faltan.map(escapeHtml).join("<br>")}</div>`;
+  }
+  box.innerHTML = html;
+  window.scrollTo(0, scrollY);
+  document.getElementById("cg_tg").addEventListener("change", e=>{ cl.general.activo = e.target.checked; clGuardarBorrador(); renderChecklist(); });
+  box.querySelectorAll("[data-gk]").forEach(b=>b.addEventListener("click", ()=>{
+    cl.general.estados[b.dataset.gk] = b.dataset.st; if(b.dataset.st === "ok") delete cl.general.obs[b.dataset.gk];
+    clGuardarBorrador(); renderChecklist();
+  }));
+  box.querySelectorAll("[data-gobs]").forEach(i=>i.addEventListener("input", ()=>{ cl.general.obs[i.dataset.gobs] = i.value; clGuardarBorrador(); }));
+  box.querySelectorAll("[data-grec]").forEach(i=>i.addEventListener("input", ()=>{ cl.general.recs[i.dataset.grec] = i.value; clGuardarBorrador(); }));
+}

@@ -1,0 +1,574 @@
+[
+{
+"id": "r5",
+"etiqueta": "Corolla Sport A NRE21#",
+"marca": "corolla",
+"tambor": false,
+"pasDel": {
+"std": 12.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 25.0,
+"lim": 22.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 10.0,
+"lim": 8.5
+}
+},
+{
+"id": "r6",
+"etiqueta": "Corolla Sport B NRE21#",
+"marca": "corolla",
+"tambor": false,
+"pasDel": {
+"std": 11.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 22.0,
+"lim": 19.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 10.0,
+"lim": 8.5
+}
+},
+{
+"id": "r7",
+"etiqueta": "Rav4 A MXAA",
+"marca": "rav4",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 25.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 12.0,
+"lim": 10.5
+}
+},
+{
+"id": "r8",
+"etiqueta": "Rav4 B MXAA",
+"marca": "rav4",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 34.0,
+"lim": 31.0
+},
+"tras1": {
+"std": 10.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 18.0,
+"lim": 16.0
+}
+},
+{
+"id": "r9",
+"etiqueta": "Yaris NSP15# (tras. disco)",
+"marca": "yaris",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 22.0,
+"lim": 19.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 9.0,
+"lim": 7.5
+}
+},
+{
+"id": "r10",
+"etiqueta": "4Runner GRN28#",
+"marca": "4runner",
+"tambor": false,
+"pasDel": {
+"std": 11.3,
+"lim": 1.0
+},
+"disDel": {
+"std": 32.0,
+"lim": 29.0
+},
+"tras1": {
+"std": 10.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 18.0,
+"lim": 16.0
+}
+},
+{
+"id": "r11",
+"etiqueta": "Auris A ZRE 18#",
+"marca": "auris",
+"tambor": false,
+"pasDel": {
+"std": 12.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 26.0,
+"lim": 23.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 10.0,
+"lim": 8.0
+}
+},
+{
+"id": "r12",
+"etiqueta": "Auris B ZRE 18#",
+"marca": "auris",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 22.0,
+"lim": 19.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 9.0,
+"lim": 7.5
+}
+},
+{
+"id": "r13",
+"etiqueta": "Corolla HV ZRE17#",
+"marca": "corolla",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 22.0,
+"lim": 19.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 9.0,
+"lim": 7.5
+}
+},
+{
+"id": "r14",
+"etiqueta": "Fortuner TGN16#",
+"marca": "fortuner",
+"tambor": false,
+"pasDel": {
+"std": 11.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 25.0
+},
+"tras1": {
+"std": 12.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 18.0,
+"lim": 16.0
+}
+},
+{
+"id": "r15",
+"etiqueta": "Hiace GDH30#",
+"marca": "hiace",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 38.0,
+"lim": 35.0
+},
+"tras1": {
+"std": 12.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 22.0,
+"lim": 20.0
+}
+},
+{
+"id": "r16",
+"etiqueta": "C-HR ZXY1#",
+"marca": "c-hr",
+"tambor": false,
+"pasDel": {
+"std": 12.2,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 25.0
+},
+"tras1": {
+"std": 9.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 11.0,
+"lim": 9.5
+}
+},
+{
+"id": "r17",
+"etiqueta": "Rav4 ASA4#",
+"marca": "rav4",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 25.0
+},
+"tras1": {
+"std": 1.05,
+"lim": 1.0
+},
+"tras2": {
+"std": 12.0,
+"lim": 10.5
+}
+},
+{
+"id": "r18",
+"etiqueta": "FJ Cruiser",
+"marca": "fj",
+"tambor": false,
+"pasDel": {
+"std": 11.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 26.0
+},
+"tras1": {
+"std": 10.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 18.0,
+"lim": 16.0
+}
+},
+{
+"id": "r19",
+"etiqueta": "Camry HV AVV5#",
+"marca": "camry",
+"tambor": false,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 25.0
+},
+"tras1": {
+"std": 10.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 10.0,
+"lim": 8.5
+}
+},
+{
+"id": "r24",
+"etiqueta": "Hilux 4x2 KUN",
+"marca": "hilux",
+"tambor": true,
+"pasDel": {
+"std": 10.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 26.0
+},
+"tras1": {
+"std": 5.1,
+"lim": 1.0
+},
+"tras2": {
+"std": 254.0,
+"lim": 256.0
+}
+},
+{
+"id": "r25",
+"etiqueta": "Hilux 4x4 KUN (llanta 15\")",
+"marca": "hilux",
+"tambor": true,
+"pasDel": {
+"std": 11.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 25.0,
+"lim": 23.0
+},
+"tras1": {
+"std": 5.4,
+"lim": 1.0
+},
+"tras2": {
+"std": 295.0,
+"lim": 297.0
+}
+},
+{
+"id": "r26",
+"etiqueta": "Hilux 4x4 KUN (llanta 16\")",
+"marca": "hilux",
+"tambor": true,
+"pasDel": {
+"std": 11.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 26.0
+},
+"tras1": {
+"std": 5.4,
+"lim": 1.0
+},
+"tras2": {
+"std": 295.0,
+"lim": 297.0
+}
+},
+{
+"id": "r27",
+"etiqueta": "Yaris NSP15# (tras. tambor)",
+"marca": "yaris",
+"tambor": true,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 22.0,
+"lim": 19.0
+},
+"tras1": {
+"std": 4.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 200.0,
+"lim": 201.0
+}
+},
+{
+"id": "r28",
+"etiqueta": "Rush F80#",
+"marca": "rush",
+"tambor": true,
+"pasDel": {
+"std": 10.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 25.0,
+"lim": 23.0
+},
+"tras1": {
+"std": 5.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 254.0,
+"lim": 256.0
+}
+},
+{
+"id": "r29",
+"etiqueta": "Prius C NHP1#",
+"marca": "prius",
+"tambor": true,
+"pasDel": {
+"std": 12.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 22.0,
+"lim": 19.0
+},
+"tras1": {
+"std": 5.0,
+"lim": 1.0
+},
+"tras2": {
+"std": 228.6,
+"lim": 229.6
+}
+},
+{
+"id": "r30",
+"etiqueta": "Aygo KGB8#",
+"marca": "aygo",
+"tambor": true,
+"pasDel": {
+"std": 11.0,
+"lim": 1.0
+},
+"disDel": {
+"std": 22.0,
+"lim": 18.0
+},
+"tras1": {
+"std": 4.5,
+"lim": 1.0
+},
+"tras2": {
+"std": 200.0,
+"lim": 201.0
+}
+},
+{
+"id": "r31",
+"etiqueta": "Hilux GUN13# (llanta15\")",
+"marca": "hilux",
+"tambor": true,
+"pasDel": {
+"std": 11.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 25.0,
+"lim": 23.0
+},
+"tras1": {
+"std": 5.4,
+"lim": 1.0
+},
+"tras2": {
+"std": 295.0,
+"lim": 297.0
+}
+},
+{
+"id": "r32",
+"etiqueta": "Hilux GUN13# (llanta16\")",
+"marca": "hilux",
+"tambor": true,
+"pasDel": {
+"std": 11.3,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 26.0
+},
+"tras1": {
+"std": 5.4,
+"lim": 1.0
+},
+"tras2": {
+"std": 295.0,
+"lim": 297.0
+}
+},
+{
+"id": "r33",
+"etiqueta": "Hilux TGN13# (llanta 15\")",
+"marca": "hilux",
+"tambor": true,
+"pasDel": {
+"std": 11.5,
+"lim": 1.0
+},
+"disDel": {
+"std": 25.0,
+"lim": 23.0
+},
+"tras1": {
+"std": 5.4,
+"lim": 1.0
+},
+"tras2": {
+"std": 295.0,
+"lim": 297.0
+}
+},
+{
+"id": "r34",
+"etiqueta": "Hilux TGN13# (llanta 16\")",
+"marca": "hilux",
+"tambor": true,
+"pasDel": {
+"std": 11.3,
+"lim": 1.0
+},
+"disDel": {
+"std": 28.0,
+"lim": 26.0
+},
+"tras1": {
+"std": 5.4,
+"lim": 1.0
+},
+"tras2": {
+"std": 295.0,
+"lim": 297.0
+}
+}
+]

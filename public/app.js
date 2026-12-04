@@ -127,7 +127,10 @@ function enterApp(){
   show("appScreen");
   document.getElementById("appScreen").style.display = "block";
   loadOTs();
-  setInterval(loadOTs, 12000);
+  // Consulta cada 60 s y solo si la pestaña está a la vista (cada consulta mantiene despierto el
+  // cómputo de la base de datos); al volver a la pestaña se actualiza de inmediato.
+  setInterval(()=>{ if(!document.hidden) loadOTs(); }, 60000);
+  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) loadOTs(); });
 }
 
 function renderLegend(){
@@ -326,6 +329,7 @@ function openNew(){
   document.getElementById("modalTitle").textContent = "Nueva OT";
   document.getElementById("deleteBtn").style.display = "none";
   document.getElementById("qrBtn").style.display = "none";
+  document.getElementById("clBtn").style.display = "none";
   document.getElementById("formError").style.display = "none";
   ["f_numero","f_cono","f_patente","f_cliente","f_modelo","f_responsable","f_notas"].forEach(id=>document.getElementById(id).value="");
   document.getElementById("f_check_lavado").checked = false;
@@ -356,6 +360,7 @@ function openEdit(id){
   document.getElementById("modalTitle").textContent = "Editar OT";
   document.getElementById("deleteBtn").style.display = "block";
   document.getElementById("qrBtn").style.display = "inline-block";
+  document.getElementById("clBtn").style.display = o.tieneChecklist ? "inline-block" : "none";
   document.getElementById("formError").style.display = "none";
   document.getElementById("f_numero").value = o.numero||"";
   document.getElementById("f_cono").value = o.cono||"";
@@ -1160,6 +1165,7 @@ document.getElementById("importUsersInput").addEventListener("change", (e)=>{
   e.target.value = "";
 });
 document.getElementById("qrBtn").addEventListener("click", openQr);
+document.getElementById("clBtn").addEventListener("click", ()=>{ if(editingId) window.open("/c/" + editingId, "_blank"); });
 document.getElementById("qrCloseBtn").addEventListener("click", ()=>document.getElementById("qrOverlay").classList.remove("show"));
 document.getElementById("qrPrintBtn").addEventListener("click", printQr);
 document.getElementById("clienteQrBtn").addEventListener("click", openClienteQr);

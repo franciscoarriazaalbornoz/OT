@@ -131,11 +131,42 @@ async function cargar(){
 
 actualizarReloj();
 setInterval(actualizarReloj, 30000);
-cargar();
-setInterval(cargar, 20000);
+// Al abrir/recargar la página solo consulta si la sucursal está en horario de atención.
+if(horarioDeTaller()) cargar();
+else mostrarFueraDeHorario();
+// Cada 60 s y SOLO en horario de atención de la sucursal (hora de Chile), para que la base de datos
+// pueda "dormir" el resto del tiempo (noches y fines de semana). Minutos desde medianoche.
+const HORARIOS_SUCURSAL = {
+  "Summit Colón": { lj: [8*60, 18*60],       v: [8*60, 17*60] },
+  "Matta":        { lj: [8*60, 18*60],       v: [8*60, 17*60] },
+  "Rancagua":     { lj: [8*60+30, 18*60+30], v: [8*60+30, 17*60+30] },
+  "Calama":       { lj: [8*60+30, 18*60+30], v: [8*60+30, 17*60+30] },
+  "Antofagasta":  { lj: [8*60+30, 18*60+30], v: [8*60+30, 17*60+30] }
+};
+function horarioDeTaller(){
+  const h = HORARIOS_SUCURSAL[getSucursalFromUrl()];
+  if(!h) return true; // sin sucursal en el link: se muestra el selector, que no consulta datos
+  const f = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+  const dia = { Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6 }[f.find(x=>x.type==="weekday").value];
+  const min = (parseInt(f.find(x=>x.type==="hour").value, 10) % 24) * 60 + parseInt(f.find(x=>x.type==="minute").value, 10);
+  if(dia < 1 || dia > 5) return false;
+  const r = dia === 5 ? h.v : h.lj;
+  return min >= r[0] && min < r[1];
+}
+setInterval(()=>{ if(horarioDeTaller()) cargar(); }, 60000);
 // La pantalla queda encendida sin que nadie la toque — solo pide datos nuevos cada 20s, pero
 // nunca vuelve a cargar el HTML/JS en sí. Si se publica una mejora mientras está prendida, se
 // queda ejecutando la versión vieja indefinidamente. Por eso, cada 3 horas recarga la página
 // completa (un parpadeo breve), así cualquier cambio nuevo llega solo, sin depender de que
 // alguien la refresque a mano.
-setInterval(()=>{ location.reload(); }, 3 * 60 * 60 * 1000);
+setInterval(()=>{ if(horarioDeTaller()) location.reload(); }, 3 * 60 * 60 * 1000);
+
+function mostrarFueraDeHorario(){
+  const tv = document.getElementById("tvScreen");
+  if(!tv) return;
+  document.getElementById("pickerScreen").style.display = "none";
+  tv.style.display = "flex";
+  document.getElementById("tvSucursal").textContent = getSucursalFromUrl() || "";
+  const board = document.getElementById("tvBoard");
+  if(!board.children.length) board.innerHTML = `<div style="padding:60px;text-align:center;font-size:24px;color:#9c9a94;grid-column:1/-1;width:100%;">Fuera de horario de atención — el tablero se actualiza solo al abrir el taller.</div>`;
+}
