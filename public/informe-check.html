@@ -110,7 +110,7 @@ function cabecera(ot, c, titulo, extra){
     if(m && docSel!=="frenos"){
       const modelo = ChecklistLib.buscarModelo(mant, m.modelo);
       const r = ChecklistLib.itemsParaServicio(pautas, mant, m.modelo, m.km, !!f);
-      let h = cabecera(ot, c, "Informe de mantención", `<div><b>Pauta</b>${ESC(modelo.etiqueta)}</div><div><b>Combustible</b>${ESC(ChecklistLib.combustibleDe(modelo).label)}</div><div><b>Mantención</b>${m.km===5?"Rev 15 días":(m.km*1000).toLocaleString("es-CL")+" km"}</div>`);
+      let h = cabecera(ot, c, "Informe de mantención", `<div><b>Pauta</b>${ESC(ChecklistLib.nombreCorto(modelo))}</div><div><b>Combustible</b>${ESC(ChecklistLib.combustibleDe(modelo).label)}</div><div><b>Mantención</b>${m.km===5?"Rev 15 días":(m.km*1000).toLocaleString("es-CL")+" km"}</div>`);
       if(r.modo==="hecho"){
         const pt = m.pauta ? { comb:{label:m.pauta.combustible}, filas:m.pauta.filas, periodicos:m.pauta.periodicos||[], notas:m.pauta.notas||{} } : ChecklistLib.pautaParaServicio(pautas, mant, m.modelo, m.km);
         if(pt){

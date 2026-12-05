@@ -109,6 +109,19 @@
     if (HIB_RE.test([m.id, m.etiqueta, m.titulo].join(" "))) return { id: "hibrido", label: "Híbrido" };
     return { id: "gasolina", label: "Gasolina" };
   }
+
+  // Nombre corto del modelo para los informes: sin cilindrada, transmisión, combustible ni año ("Hilux 4x4 2.8 MT-DSL" -> "Hilux 4x4")
+  function nombreCorto(m) {
+    let t = String((m && m.etiqueta) || "").replace(/_/g, " ");
+    t = t.replace(/\(\s*(versi[oó]n anterior|gasolina)\s*\)/gi, " ")
+      .replace(/\(\s*VX(-L)?\s*\)/gi, " ")
+      .replace(/\b\d\.\d\b/g, " ")
+      .replace(/\b(19|20)\d\d\b(?!\s*\))/g, " ")
+      .replace(/\b(MT|CVT|AT|TA|DSL|DIESEL|Benc\.?|M\/T|A\/T)\b\.?/gi, " ")
+      .replace(/\s+-+\s*/g, " ").replace(/-+\s+/g, " ")
+      .replace(/\s+/g, " ").trim();
+    return t || String((m && m.etiqueta) || "");
+  }
   const ACCION = { I: "Inspeccionar", C: "Cambiar", R: "Realizar" };
   // Pauta oficial (Inspeccionar / Cambiar / Realizar) del modelo para el km elegido, como en el cotizador.
   function pautaParaServicio(pautas, mant, modeloId, km) {
@@ -226,7 +239,7 @@
     if (frenosActivo) {
       const valores = {};
       FRENOS_IDS.forEach(id => { const v = String((f.valores || {})[id] || "").trim().slice(0, 24); if (v) valores[id] = v; });
-      out.frenos = { valores, obs: String(f.obs || "").trim().slice(0, 300) };
+      out.frenos = { valores, obs: String(f.obs || "").trim().slice(0, 300), batObs: String(f.batObs || "").trim().slice(0, 200) };
     }
     if (generalActivo) {
       const g = cl.general || {}, estados = {}, obs = {}, recs = {};
@@ -240,5 +253,5 @@
     return out;
   }
 
-  return { GENERAL_SISTEMAS, GENERAL_RECS, GENERAL_ESTADOS, KMS, ESTADOS, FRENOS_CAMPOS, FRENOS_GRUPOS, frenosValorTexto, buscarRef, frenosLimite, frenosAlerta, frenosLimiteTexto, sugerirRef, frenosObligatorio, buscarModelo, kmsDelModelo, itemsParaServicio, combustibleDe, pautaParaServicio, modoChecklist, validar, sanitizar };
+  return { GENERAL_SISTEMAS, GENERAL_RECS, GENERAL_ESTADOS, KMS, ESTADOS, FRENOS_CAMPOS, FRENOS_GRUPOS, frenosValorTexto, buscarRef, frenosLimite, frenosAlerta, frenosLimiteTexto, sugerirRef, frenosObligatorio, buscarModelo, kmsDelModelo, itemsParaServicio, combustibleDe, nombreCorto, pautaParaServicio, modoChecklist, validar, sanitizar };
 });
