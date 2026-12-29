@@ -252,6 +252,9 @@ async function initDb() {
     );
   `);
   await pool.query(`ALTER TABLE ots_eliminadas ADD COLUMN IF NOT EXISTS fecha_ingreso DATE;`);
+  // Copia del check list y de los datos de la OT al borrarla, para poder reimprimir los check después.
+  await pool.query(`ALTER TABLE ots_eliminadas ADD COLUMN IF NOT EXISTS checklist JSONB;`);
+  await pool.query(`ALTER TABLE ots_eliminadas ADD COLUMN IF NOT EXISTS snapshot JSONB;`);
   // Foto del usuario justo antes de borrarlo — para que el reporte de uso siga mostrando su
   // rol y sucursal aunque la cuenta ya no exista.
   await pool.query(`
@@ -891,9 +894,10 @@ app.delete("/api/ots/:id", requireAuth, async (req, res) => {
     const ot = rowToOt(existingRows[0]);
     const { rows: urows } = await pool.query("SELECT nombre FROM users WHERE id=$1", [req.session.userId]);
     await pool.query(
-      `INSERT INTO ots_eliminadas (id, ot_id, numero, patente, cliente, sucursal, tipo, etapa, eliminado_por, eliminado_en, fecha_ingreso)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now(), $10)`,
-      [uid("elim"), ot.id, ot.numero, ot.patente, ot.cliente, ot.sucursal, ot.tipo, ot.etapa, urows[0] ? urows[0].nombre : "", ot.fechaIngreso || null]
+      `INSERT INTO ots_eliminadas (id, ot_id, numero, patente, cliente, sucursal, tipo, etapa, eliminado_por, eliminado_en, fecha_ingreso, checklist, snapshot)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now(), $10, $11, $12)`,
+      [uid("elim"), ot.id, ot.numero, ot.patente, ot.cliente, ot.sucursal, ot.tipo, ot.etapa, urows[0] ? urows[0].nombre : "", ot.fechaIngreso || null,
+       existingRows[0].checklist ? JSON.stringify(existingRows[0].checklist) : null, existingRows[0].checklist ? JSON.stringify(ot) : null]
     );
   }
   await pool.query("DELETE FROM ots WHERE id=$1", [req.params.id]);
@@ -1528,7 +1532,12 @@ app.get("/api/ots/:id/qr", requireAuth, async (req, res) => {
 
 app.get("/api/public/ot/:id", async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM ots WHERE id=$1", [req.params.id]);
-  if (!rows[0]) return res.status(404).json({ error: "Esta OT ya no existe o fue eliminada" });
+  if (!rows[0]) {
+    // OT borrada: si tenía check list, se sigue pudiendo ver/reimprimir desde el archivo.
+    const { rows: el } = await pool.query("SELECT checklist, snapshot FROM ots_eliminadas WHERE ot_id=$1 AND checklist IS NOT NULL ORDER BY eliminado_en DESC LIMIT 1", [req.params.id]);
+    if (el[0] && el[0].snapshot) return res.json({ ot: el[0].snapshot, stages: STAGES, tipos: TIPOS_TRABAJO, fotos: [], checklist: el[0].checklist, eliminada: true });
+    return res.status(404).json({ error: "Esta OT ya no existe o fue eliminada" });
+  }
   const { rows: fotoRows } = await pool.query("SELECT * FROM ot_fotos WHERE ot_id=$1 ORDER BY created_at", [req.params.id]);
   res.json({ ot: rowToOt(rows[0]), stages: STAGES, tipos: TIPOS_TRABAJO, fotos: fotoRows.map(rowToFoto), checklist: rows[0].checklist || null });
 });
@@ -1775,6 +1784,26 @@ app.get("/api/public/pantalla", async (req, res) => {
 app.get("/consulta", (req, res) => { res.sendFile(path.join(__dirname, "public", "consulta.html")); });
 
 app.get("/c/:id", (req, res) => { res.sendFile(path.join(__dirname, "public", "informe-check.html")); });
+app.get("/checks", (req, res) => { res.sendFile(path.join(__dirname, "public", "checks.html")); });
+
+// Buscador de check list por N° de OT (también encuentra OT ya eliminadas). Solo Jefe de taller, Torre de control y Administrador.
+app.get("/api/checks/buscar", requireAuth, async (req, res) => {
+  const acc = await currentUserAccess(req);
+  if (!acc) return res.status(401).json({ error: "No autenticado" });
+  if (!["Jefe de taller", "Torre de control", "Administrador"].includes(acc.rol)) return res.status(403).json({ error: "Tu perfil no tiene acceso a este buscador" });
+  const q = String(req.query.numero || "").trim().slice(0, 30);
+  if (!q) return res.json({ resultados: [] });
+  const like = "%" + q.replace(/[%_\\]/g, m => "\\" + m) + "%";
+  const [a, b] = await Promise.all([
+    pool.query("SELECT id, numero, patente, cliente, sucursal, checklist, false AS eliminada FROM ots WHERE checklist IS NOT NULL AND numero ILIKE $1 ORDER BY (checklist->>'completadoAt') DESC NULLS LAST LIMIT 30", [like]),
+    pool.query("SELECT ot_id AS id, numero, patente, cliente, sucursal, checklist, true AS eliminada FROM ots_eliminadas WHERE checklist IS NOT NULL AND numero ILIKE $1 ORDER BY eliminado_en DESC LIMIT 30", [like])
+  ]);
+  const resultados = a.rows.concat(b.rows)
+    .filter(r => acc.isAdmin || acc.sucursalesAccesibles.includes(r.sucursal))
+    .map(r => { const c = r.checklist || {}; return { id: r.id, numero: r.numero, patente: r.patente, cliente: r.cliente, sucursal: r.sucursal, eliminada: r.eliminada,
+      completadoAt: c.completadoAt || null, tecnico: c.tecnico || "", docs: { mant: !!c.mantencion, frenos: !!c.frenos, general: !!c.general } }; });
+  res.json({ resultados });
+});
 app.get("/t/:id", (req, res) => { res.sendFile(path.join(__dirname, "public", "tecnico.html")); });
 app.get("/l/:id", (req, res) => { res.sendFile(path.join(__dirname, "public", "lavado.html")); });
 
