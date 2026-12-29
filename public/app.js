@@ -102,6 +102,7 @@ function enterApp(){
   document.getElementById("buscadorTableroBox").style.display = puedeBuscarExportar ? "flex" : "none";
   document.getElementById("citasConfigExcelBtn").style.display = currentUser.rol === "Administrador" ? "inline-block" : "none";
   document.getElementById("citasBtn").style.display = ["Mecánico","Lavado y entrega"].includes(currentUser.rol) ? "none" : "inline-block";
+  document.getElementById("checksBtn").style.display = puedeBuscarExportar ? "inline-block" : "none";
   document.getElementById("newBtn").style.display = ["Contact Center","Visita"].includes(currentUser.rol) ? "none" : "inline-block";
   // La sucursal del usuario es mandante: el filtro solo tiene sentido si puede ver más de una
   // (Administrador, Contact Center y Visita ven todas; Rancagua también ve Rancagua DyP) — si
@@ -1179,6 +1180,7 @@ document.getElementById("fotoInput").addEventListener("change", (e)=>{
 });
 
 document.getElementById("citasBtn").addEventListener("click", openCitas);
+document.getElementById("checksBtn").addEventListener("click", ()=>{ location.href = "/checks"; });
 document.getElementById("citasVolverBtn").addEventListener("click", closeCitas);
 document.getElementById("citasNewBtn").addEventListener("click", openNewCita);
 document.getElementById("citasPrevBtn").addEventListener("click", citasPrev);

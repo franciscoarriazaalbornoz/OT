@@ -302,7 +302,7 @@ async function clCargarEstado(){
   const g = clGuardadoEnServidor;
   if(g && (g.mantencion || g.frenos)){
     if(g.mantencion) cl.mantencion = { activo:true, modelo:g.mantencion.modelo, km:String(g.mantencion.km), hechos:g.mantencion.hechos||{}, estados:g.mantencion.estados||{}, obs:g.mantencion.obs||{}, pautaOk:g.mantencion.pautaOk===true, obsPauta:Array.isArray(g.mantencion.obsPauta)?g.mantencion.obsPauta:[] };
-    if(g.frenos) cl.frenos = { activo:true, valores:g.frenos.valores||{}, obs:g.frenos.obs||"" };
+    if(g.frenos) cl.frenos = { activo:true, valores:g.frenos.valores||{}, obs:g.frenos.obs||"", batObs:g.frenos.batObs||"" };
   } else if(!cl.mantencion.modelo){
     cl.mantencion.modelo = sugerirModelo();
   }
@@ -464,7 +464,13 @@ function renderChecklist(marcarFaltantes){
         html += `<div class="cl-field ${vacio ? "falta" : ""}"><label>${escapeHtml(c.label)}${lt ? ` <span class="cl-lim">· ${escapeHtml(lt)}</span>` : ""}</label>${ctl}${c.lim ? `<div class="cl-alerta" id="al_${c.id}">${escapeHtml(al)}</div>` : ""}</div>`;
       });
       if(u.id === "fl" || u.id === "fr" || u.id === "rl" || u.id === "rr") html += `<div class="cl-note">Grietas, cortes, globo y daño vienen en "No": cambia solo lo que encuentres.</div>`;
-      html += `<button type="button" class="cl-all cl-listo" id="cl_volverAuto">${listo(u) ? "✔ Listo, volver al vehículo" : "Volver al vehículo"}</button></div>`;
+      if(u.id === "otros") html += `<div class="cl-field"><label>Comentario batería / alternador / otros (opcional)</label><textarea id="cl_batObs" rows="2" maxlength="200" placeholder="Ej: borne sulfatado, alternador con ruido">${escapeHtml(f.batObs||"")}</textarea></div>`;
+      const iu = FREN_UNIDADES.findIndex(x=>x.id===u.id), sig = FREN_UNIDADES[iu+1];
+      const esRueda = ["fl","fr","rl","rr"].includes(u.id);
+      if(esRueda) html += `<button type="button" class="cl-all" id="cl_copiarTorque">Usar este torque en las otras ruedas</button>`;
+      if(u.id === "otros") html += `<button type="button" class="cl-all" id="cl_batBueno">Batería y carga: todo Bueno</button>`;
+      html += `<button type="button" class="cl-all cl-listo" id="cl_sigUnidad">${sig ? "Listo, siguiente: " + escapeHtml(sig.titulo.split(":")[0]) + " →" : "✔ Listo, volver al vehículo"}</button>`;
+      html += `<button type="button" class="cl-all" id="cl_volverAuto">Volver al vehículo</button></div>`;
     }
   }
 
@@ -495,6 +501,21 @@ function renderChecklist(marcarFaltantes){
     if(["fl","fr","rl","rr"].includes(frenoVista)) ["gri_","cor_","glo_","dan_"].forEach(pf=>{ const id = pf + frenoVista; if(!cl.frenos.valores[id]) cl.frenos.valores[id] = "no"; });
     clGuardarBorrador(); renderChecklist(); const t = document.getElementById("frenoPanel"); if(t) t.scrollIntoView({block:"start"});
   }));
+  const bo = document.getElementById("cl_batObs"); if(bo) bo.addEventListener("input", ()=>{ cl.frenos.batObs = bo.value; clGuardarBorrador(); });
+  on("cl_sigUnidad", "click", ()=>{
+    const iu = FREN_UNIDADES.findIndex(x=>x.id===frenoVista), sig = FREN_UNIDADES[iu+1];
+    if(!sig){ frenoVista = null; renderChecklist(); const t = document.getElementById("frenoTop"); if(t) t.scrollIntoView({block:"start"}); return; }
+    frenoVista = sig.id;
+    if(["fl","fr","rl","rr"].includes(frenoVista)) ["gri_","cor_","glo_","dan_"].forEach(pf=>{ const id = pf + frenoVista; if(!cl.frenos.valores[id]) cl.frenos.valores[id] = "no"; });
+    clGuardarBorrador(); renderChecklist(); const p = document.getElementById("frenoPanel"); if(p) p.scrollIntoView({block:"start"});
+  });
+  on("cl_copiarTorque", "click", ()=>{
+    const v = cl.frenos.valores, o = frenoVista;
+    if(!v["tin_"+o] || !v["tfi_"+o]){ alert("Primero escribe el torque inicial y final de esta rueda."); return; }
+    ["fl","fr","rl","rr"].forEach(k=>{ if(k !== o){ v["tin_"+k] = v["tin_"+o]; v["tfi_"+k] = v["tfi_"+o]; } });
+    clGuardarBorrador(); renderChecklist();
+  });
+  on("cl_batBueno", "click", ()=>{ const v = cl.frenos.valores; if(!v.bateria) v.bateria = "B"; if(!v.carga) v.carga = "B"; clGuardarBorrador(); renderChecklist(); });
   on("cl_volverAuto", "click", ()=>{ frenoVista = null; renderChecklist(); const t = document.getElementById("frenoTop"); if(t) t.scrollIntoView({block:"start"}); });
   const selRef = box.querySelector("[data-fren-ref]"); if(selRef) selRef.addEventListener("change", ()=>{ cl.frenos.valores.ref = selRef.value; clGuardarBorrador(); renderChecklist(); });
   box.querySelectorAll("[data-fren-std]").forEach(bt=>bt.addEventListener("click", ()=>{ cl.frenos.valores[bt.dataset.frenStd] = bt.dataset.std; clGuardarBorrador(); renderChecklist(); }));
@@ -518,6 +539,7 @@ function renderGeneral(box, marcarFaltantes){
     <label class="cl-toggle"><input type="checkbox" id="cg_tg" ${g.activo ? "checked" : ""}> Realizar check general</label>`;
   if(g.activo){
     html += `<div class="cl-note" style="margin:4px 0 8px;">✔ Buen estado · ▲ Desgaste normal a considerar · ✖ Requiere atención (impacta seguridad o funcionamiento)</div>`;
+    html += `<button type="button" class="cl-all" id="cg_todoOk">Marcar sin respuesta como ✔ Buen estado</button>`;
     ChecklistLib.GENERAL_SISTEMAS.forEach(x=>{
       const est = g.estados[x.id], falta = marcarFaltantes && !est;
       html += `<div class="cl-item ${falta ? "falta" : ""}"><div class="cl-name">${escapeHtml(x.label)}</div>
@@ -533,6 +555,7 @@ function renderGeneral(box, marcarFaltantes){
   box.innerHTML = html;
   window.scrollTo(0, scrollY);
   document.getElementById("cg_tg").addEventListener("change", e=>{ cl.general.activo = e.target.checked; clGuardarBorrador(); renderChecklist(); });
+  const tok = document.getElementById("cg_todoOk"); if(tok) tok.addEventListener("click", ()=>{ ChecklistLib.GENERAL_SISTEMAS.forEach(x=>{ if(!cl.general.estados[x.id]) cl.general.estados[x.id] = "ok"; }); clGuardarBorrador(); renderChecklist(); });
   box.querySelectorAll("[data-gk]").forEach(b=>b.addEventListener("click", ()=>{
     cl.general.estados[b.dataset.gk] = b.dataset.st; if(b.dataset.st === "ok") delete cl.general.obs[b.dataset.gk];
     clGuardarBorrador(); renderChecklist();
