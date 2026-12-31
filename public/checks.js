@@ -14,7 +14,7 @@ async function buscar(){
     out.innerHTML = d.resultados.map(r => {
       const f = r.completadoAt ? new Date(r.completadoAt).toLocaleString("es-CL", { dateStyle:"short", timeStyle:"short" }) : "";
       const base = "/c/" + encodeURIComponent(r.id);
-      const hojas = [r.docs.mant ? ["Pauta", "?doc=mant"] : null, r.docs.frenos ? ["Frenos", "?doc=frenos"] : null, r.docs.general ? ["Check general", "?doc=general"] : null].filter(Boolean);
+      const hojas = [r.docs.mant ? ["Pauta", "?doc=mant"] : null, r.docs.frenos ? ["Frenos", "?doc=frenos"] : null, r.docs.general ? ["Check general", "?doc=general"] : null, (r.docs.extras && r.docs.extras.length) ? ["Otros check list", "?doc=extras"] : null].filter(Boolean);
       return `<div class="res"><div class="top"><span class="ot">OT ${esc(r.numero)}</span>${r.eliminada ? '<span class="tag del">OT eliminada</span>' : ""}</div>
         <div class="cli">${esc(r.cliente)} · ${esc(r.patente)}</div>
         <div class="meta">${esc(r.sucursal)}${r.tecnico ? " · Técnico: " + esc(r.tecnico) : ""}${f ? " · " + f : ""}</div>

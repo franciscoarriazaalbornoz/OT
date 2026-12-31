@@ -7,7 +7,7 @@ let pautas = null;
 let pautasMant = null;
 let frenosRef = null;
 let clGuardadoEnServidor = null;
-let cl = { mantencion: { activo:false, modelo:"", km:"", hechos:{}, estados:{}, obs:{}, pautaOk:false, obsPauta:[] }, frenos: { activo:false, valores:{}, obs:"" }, general: { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } } };
+let cl = { extras:{}, mantencion: { activo:false, modelo:"", km:"", hechos:{}, estados:{}, obs:{}, pautaOk:false, obsPauta:[] }, frenos: { activo:false, valores:{}, obs:"" }, general: { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } } };
 
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -156,10 +156,10 @@ function render(){
   }
 }
 
-// Mínimo 15 minutos entre "Inicio" y "Término de trabajo" — mientras no pasen, el botón queda
+// Mínimo 10 minutos entre "Inicio" y "Término de trabajo" — mientras no pasen, el botón queda
 // bloqueado con una cuenta regresiva visible. El servidor valida lo mismo por su cuenta, así que
 // esto es solo para que el técnico vea por qué no puede terminar todavía.
-const MINUTOS_MINIMOS_TRABAJO = 15;
+const MINUTOS_MINIMOS_TRABAJO = 10;
 function actualizarBloqueoTermino(){
   if(intervaloCuentaRegresiva){ clearInterval(intervaloCuentaRegresiva); intervaloCuentaRegresiva = null; }
   const btn = document.getElementById("terminoTrabajoBtn");
@@ -241,7 +241,7 @@ document.getElementById("terminoTrabajoBtn").addEventListener("click", async ()=
     const data = await res.json();
     if(!res.ok) throw new Error(data.error || "No se pudo guardar");
     ot = data.ot;
-    if(v.mantActiva || v.frenosActivo || v.generalActivo){ clGuardadoEnServidor = { mantencion: v.mantActiva ? {} : null, frenos: v.frenosActivo ? {} : null, general: v.generalActivo ? {} : null }; try{ localStorage.removeItem("cl2_"+otId); }catch(e){} }
+    if(v.mantActiva || v.frenosActivo || v.generalActivo || (v.extrasActivos||[]).length){ clGuardadoEnServidor = { mantencion: v.mantActiva ? {} : null, frenos: v.frenosActivo ? {} : null, general: v.generalActivo ? {} : null, extras: v.extrasActivos||[] }; try{ localStorage.removeItem("cl2_"+otId); }catch(e){} }
     render();
     renderChecklist();
     msg.textContent = "Término de trabajo registrado ✓";
@@ -279,8 +279,8 @@ const FREN_UNIDADES = [
   { id:"fr", titulo:"Rueda delantera derecha", ids:["neu_fr","gri_fr","cor_fr","glo_fr","dan_fr","tin_fr","tfi_fr"] },
   { id:"rl", titulo:"Rueda trasera izquierda", ids:["neu_rl","gri_rl","cor_rl","glo_rl","dan_rl","tin_rl","tfi_rl"] },
   { id:"rr", titulo:"Rueda trasera derecha", ids:["neu_rr","gri_rr","cor_rr","glo_rr","dan_rr","tin_rr","tfi_rr"] },
-  { id:"ejeD", titulo:"Eje delantero: pastillas y discos", ids:["pas_del","dis_del"] },
-  { id:"ejeT", titulo:"Eje trasero: pastillas/balatas y discos/tambores", ids:["pas_tras","dis_tras"] },
+  { id:"ejeD", titulo:"Eje delantero: pastillas y discos", ids:["pas_del_i","pas_del_d","dis_del_i","dis_del_d"] },
+  { id:"ejeT", titulo:"Eje trasero: pastillas/balatas y discos/tambores", ids:["pas_tras_i","pas_tras_d","dis_tras_i","dis_tras_d"] },
   { id:"otros", titulo:"Batería y próxima inspección", ids:["bateria","carga","prox_pas","prox_dis"] }
 ];
 function filtrarPorOt(lista, texto){
@@ -298,7 +298,7 @@ async function clCargarEstado(){
   try{ await cargarPautas(); }catch(e){ return; }
   let borrador = null;
   try{ const r = localStorage.getItem("cl2_"+otId); if(r) borrador = JSON.parse(r); }catch(e){}
-  if(borrador && borrador.mantencion && borrador.frenos){ cl = borrador; if(!cl.general) cl.general = { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } }; return; }
+  if(borrador && borrador.mantencion && borrador.frenos){ cl = borrador; if(!cl.extras) cl.extras = {}; if(!cl.general) cl.general = { activo:false, estados:{}, obs:{}, recs:{ futuro:"", corto:"", ahora:"" } }; return; }
   const g = clGuardadoEnServidor;
   if(g && (g.mantencion || g.frenos)){
     if(g.mantencion) cl.mantencion = { activo:true, modelo:g.mantencion.modelo, km:String(g.mantencion.km), hechos:g.mantencion.hechos||{}, estados:g.mantencion.estados||{}, obs:g.mantencion.obs||{}, pautaOk:g.mantencion.pautaOk===true, obsPauta:Array.isArray(g.mantencion.obsPauta)?g.mantencion.obsPauta:[] };
@@ -306,7 +306,7 @@ async function clCargarEstado(){
   } else if(!cl.mantencion.modelo){
     cl.mantencion.modelo = sugerirModelo();
   }
-  if(!cl.frenos.valores.ref){ const rc = refsCandidatas(); if(rc.length === 1 && frenosRef.length > 1) cl.frenos.valores.ref = rc[0].id; }
+
 }
 
 const ST_LABEL = { ok:"✔ OK", atencion:"▲ Atención", urgente:"✖ Urgente", na:"— N/A" };
@@ -316,12 +316,13 @@ function renderChecklist(marcarFaltantes){
   const box = document.getElementById("checklistBox");
   const links = document.getElementById("verInformeLink");
   const modo = ChecklistLib.modoChecklist(ot.tipo);
-  const hayGuardado = !!(clGuardadoEnServidor && (clGuardadoEnServidor.guardado || clGuardadoEnServidor.mantencion || clGuardadoEnServidor.frenos));
+  const exGuard = clGuardadoEnServidor && clGuardadoEnServidor.extras ? Object.keys(clGuardadoEnServidor.extras).length : 0;
+  const hayGuardado = !!(clGuardadoEnServidor && (clGuardadoEnServidor.guardado || clGuardadoEnServidor.mantencion || clGuardadoEnServidor.frenos || exGuard));
   links.style.display = hayGuardado ? "block" : "none";
   document.getElementById("lnkMant").href = "/c/" + otId + "?doc=mant";
   document.getElementById("lnkFren").href = "/c/" + otId + "?doc=frenos";
-  document.getElementById("lnkGen").href = "/c/" + otId + "?doc=general";
-  document.getElementById("lnkGen").style.display = (clGuardadoEnServidor && clGuardadoEnServidor.general) ? "block" : "none";
+  document.getElementById("lnkGen").href = "/c/" + otId + (clGuardadoEnServidor && clGuardadoEnServidor.general && !exGuard ? "?doc=general" : (exGuard && !(clGuardadoEnServidor && clGuardadoEnServidor.general) ? "?doc=extras" : ""));
+  document.getElementById("lnkGen").style.display = (clGuardadoEnServidor && (clGuardadoEnServidor.general || exGuard)) ? "block" : "none";
   document.getElementById("lnkMant").style.display = (clGuardadoEnServidor && (clGuardadoEnServidor.guardado || clGuardadoEnServidor.mantencion)) ? "block" : "none";
   document.getElementById("lnkFren").style.display = (clGuardadoEnServidor && (clGuardadoEnServidor.guardado || clGuardadoEnServidor.frenos)) ? "block" : "none";
   if(modo === "ninguno" || !ot.trabajoIniciadoAt || !pautas || !pautasMant || !frenosRef){ box.style.display = "none"; return; }
@@ -406,16 +407,16 @@ function renderChecklist(marcarFaltantes){
   }
   if(frenosActivo){
     html += `<div class="cl-sub" id="frenoTop">Check de frenos, torque y neumáticos${frenosForzado ? "" : " (opcional)"}</div>`;
-    const ref = ChecklistLib.buscarRef(frenosRef, f.valores.ref);
-    let refLista = verTodasRefs ? frenosRef : refsCandidatas();
-    if(f.valores.ref && f.valores.ref !== "ninguna" && !refLista.some(r=>r.id===f.valores.ref)){ verTodasRefs = true; refLista = frenosRef; }
-    const refFiltrada = !verTodasRefs && refLista.length < frenosRef.length;
+    const ref = null; // sin referencia de fábrica: el técnico mide y registra, no hay mínimos pre-cargados
+
+
+
     const todos = ChecklistLib.FRENOS_GRUPOS.reduce((a,g)=>a.concat(g.campos),[]);
     const campo = id => todos.find(c=>c.id===id);
     const unidades = FREN_UNIDADES.map(u=>Object.assign({}, u, { campos: u.ids.map(campo) }));
     const listo = u => u.campos.every(c=>c.opcional || String(f.valores[c.id]||"").trim());
-    const refVal = f.valores.ref || "";
-    html += `<div class="cl-field ${marcarFaltantes && !refVal ? "falta" : ""}"><label>Modelo / versión (define los mínimos)</label><select data-fren-ref><option value="">Selecciona…</option>${refLista.map(r=>`<option value="${r.id}" ${refVal===r.id?"selected":""}>${escapeHtml(r.etiqueta)}</option>`).join("")}<option value="ninguna" ${refVal==="ninguna"?"selected":""}>Sin referencia (no está en la lista)</option></select>${refFiltrada ? `<a href="#" class="cl-vt" id="cl_vtRefs">Mostrar todas las referencias</a>` : ""}</div>`;
+
+
     const u = unidades.find(x=>x.id===frenoVista);
     if(!u){
       const st = id => { const x = unidades.find(q=>q.id===id); return listo(x) ? "ok" : (marcarFaltantes ? "mal" : ""); };
@@ -442,16 +443,15 @@ function renderChecklist(marcarFaltantes){
       html += `<div id="frenoPanel" class="cl-panel"><div class="cl-panel-hd"><b>${escapeHtml(u.titulo)}</b></div>`;
       if(u.id === "ejeD" || u.id === "ejeT") html += `<div style="display:flex;gap:6px;"><img src="/images/frenos-pastillas.png" class="cl-ref" alt="" style="flex:1;min-width:0;max-height:100px"><img src="/images/frenos-discos.png" class="cl-ref" alt="" style="flex:1;min-width:0;max-height:100px"></div>`;
       const esEje = u.id === "ejeD" || u.id === "ejeT";
+      if(esEje) html += `<div class="cl-note">Mide el lado izquierdo: se copia solo al derecho. Si el derecho es distinto, corrígelo.</div>`;
       u.campos.forEach(c=>{
         const val = f.valores[c.id] || "";
         if(esEje){
-          const tras = u.id === "ejeT", esPas = c.id.indexOf("pas_") === 0;
-          const nom = esPas ? (ref && ref.tambor && tras ? "Balatas" : "Pastillas") : (ref && ref.tambor && tras ? "Tambores" : "Discos");
-          const lm = ref && c.lim ? ref[c.lim] : null;
-          const lt = c.lim ? ChecklistLib.frenosLimiteTexto(ref, c) : "";
-          const al = c.lim ? ChecklistLib.frenosAlerta(ref, c, val) : "";
+          const esPas = c.id.indexOf("pas_") === 0, tras = u.id === "ejeT";
+          const nom = esPas ? (tras ? "Pastillas / balatas" : "Pastillas") : (tras ? "Discos / tambores" : "Discos");
+          const lado = c.id.endsWith("_i") ? "izquierdo" : "derecho";
           const vacio = marcarFaltantes && !val;
-          html += `<div class="cl-field ${vacio ? "falta" : ""}"><label>${nom} (mm) <span class="cl-lim">${lt ? "· " + escapeHtml(lt) : ""}</span></label><div class="cl-row"><input type="number" step="any" inputmode="decimal" data-fren="${c.id}" value="${escapeHtml(val)}" placeholder="mm">${lm && lm.std != null ? `<button type="button" class="cl-nuevo" data-fren-std="${c.id}" data-std="${lm.std}">Nuevo<br><small>${String(lm.std).replace(".", ",")}</small></button>` : ""}</div><div class="cl-alerta" id="al_${c.id}">${escapeHtml(al)}</div></div>`;
+          html += `<div class="cl-field ${vacio ? "falta" : ""}"><label>${nom} ${lado} (mm)</label><input type="number" step="any" inputmode="decimal" data-fren="${c.id}" data-prev="${escapeHtml(val)}" value="${escapeHtml(val)}" placeholder="mm"></div>`;
           return;
         }
         const vacio = marcarFaltantes && !c.opcional && !val;
@@ -467,7 +467,7 @@ function renderChecklist(marcarFaltantes){
       if(u.id === "otros") html += `<div class="cl-field"><label>Comentario batería / alternador / otros (opcional)</label><textarea id="cl_batObs" rows="2" maxlength="200" placeholder="Ej: borne sulfatado, alternador con ruido">${escapeHtml(f.batObs||"")}</textarea></div>`;
       const iu = FREN_UNIDADES.findIndex(x=>x.id===u.id), sig = FREN_UNIDADES[iu+1];
       const esRueda = ["fl","fr","rl","rr"].includes(u.id);
-      if(esRueda) html += `<button type="button" class="cl-all" id="cl_copiarTorque">Usar este torque en las otras ruedas</button>`;
+      if(esRueda) html += `<button type="button" class="cl-all" id="cl_copiarProf">Copiar esta profundidad a las ruedas aún vacías</button><button type="button" class="cl-all" id="cl_copiarTorque">Usar este torque en las otras ruedas</button><div class="cl-note">Después de copiar puedes editar cada rueda.</div>`;
       if(u.id === "otros") html += `<button type="button" class="cl-all" id="cl_batBueno">Batería y carga: todo Bueno</button>`;
       html += `<button type="button" class="cl-all cl-listo" id="cl_sigUnidad">${sig ? "Listo, siguiente: " + escapeHtml(sig.titulo.split(":")[0]) + " →" : "✔ Listo, volver al vehículo"}</button>`;
       html += `<button type="button" class="cl-all" id="cl_volverAuto">Volver al vehículo</button></div>`;
@@ -515,6 +515,17 @@ function renderChecklist(marcarFaltantes){
     ["fl","fr","rl","rr"].forEach(k=>{ if(k !== o){ v["tin_"+k] = v["tin_"+o]; v["tfi_"+k] = v["tfi_"+o]; } });
     clGuardarBorrador(); renderChecklist();
   });
+  on("cl_copiarProf", "click", ()=>{
+    const v = cl.frenos.valores, o = frenoVista;
+    if(!v["neu_"+o]){ alert("Primero escribe la profundidad de esta rueda."); return; }
+    ["fl","fr","rl","rr"].forEach(k=>{ if(k !== o && !v["neu_"+k]) v["neu_"+k] = v["neu_"+o]; });
+    clGuardarBorrador(); renderChecklist();
+  });
+  box.querySelectorAll('[data-fren$="_i"]').forEach(i=>i.addEventListener("change", ()=>{
+    const v = cl.frenos.valores, idD = i.dataset.fren.slice(0,-2) + "_d", prev = i.dataset.prev || "";
+    if(!v[idD] || v[idD] === prev) v[idD] = i.value;
+    i.dataset.prev = i.value; clGuardarBorrador(); renderChecklist();
+  }));
   on("cl_batBueno", "click", ()=>{ const v = cl.frenos.valores; if(!v.bateria) v.bateria = "B"; if(!v.carga) v.carga = "B"; clGuardarBorrador(); renderChecklist(); });
   on("cl_volverAuto", "click", ()=>{ frenoVista = null; renderChecklist(); const t = document.getElementById("frenoTop"); if(t) t.scrollIntoView({block:"start"}); });
   const selRef = box.querySelector("[data-fren-ref]"); if(selRef) selRef.addEventListener("change", ()=>{ cl.frenos.valores.ref = selRef.value; clGuardarBorrador(); renderChecklist(); });
@@ -534,11 +545,16 @@ function renderChecklist(marcarFaltantes){
 // Check general (trabajos generales): opcional, semáforo en 9 sistemas + 3 recomendaciones.
 function renderGeneral(box, marcarFaltantes){
   const scrollY = window.scrollY, g = cl.general;
+  if(!cl.extras) cl.extras = {};
+  const exAct = id => !!(cl.extras[id] && cl.extras[id].activo);
+  const exDe = id => { if(!cl.extras[id]) cl.extras[id] = { activo:false, estados:{}, obs:"", rutaPor:"" }; return cl.extras[id]; };
   box.style.display = "block";
-  let html = `<div class="cl-title"><span>Check general</span><span class="cl-tag opt">Opcional</span></div>
-    <label class="cl-toggle"><input type="checkbox" id="cg_tg" ${g.activo ? "checked" : ""}> Realizar check general</label>`;
+  let html = `<div class="cl-title"><span>Check list</span><span class="cl-tag opt">Opcional</span></div>
+    <div class="cl-note" style="margin:2px 0 6px;">Elige cuál usar (uno, varios o ninguno):</div>
+    <label class="cl-toggle"><input type="checkbox" id="cg_tg" ${g.activo ? "checked" : ""}> Check general (9 sistemas)</label>`;
+  ChecklistLib.EXTRAS.forEach(e=>{ html += `<label class="cl-toggle"><input type="checkbox" data-extog="${e.id}" ${exAct(e.id) ? "checked" : ""}> ${escapeHtml(e.titulo)}</label>`; });
   if(g.activo){
-    html += `<div class="cl-note" style="margin:4px 0 8px;">✔ Buen estado · ▲ Desgaste normal a considerar · ✖ Requiere atención (impacta seguridad o funcionamiento)</div>`;
+    html += `<div class="cl-sub">Check general</div><div class="cl-note" style="margin:4px 0 8px;">✔ Buen estado · ▲ Desgaste normal a considerar · ✖ Requiere atención (impacta seguridad o funcionamiento)</div>`;
     html += `<button type="button" class="cl-all" id="cg_todoOk">Marcar sin respuesta como ✔ Buen estado</button>`;
     ChecklistLib.GENERAL_SISTEMAS.forEach(x=>{
       const est = g.estados[x.id], falta = marcarFaltantes && !est;
@@ -549,12 +565,36 @@ function renderGeneral(box, marcarFaltantes){
     ChecklistLib.GENERAL_RECS.forEach(x=>{
       html += `<div class="cl-field"><label>${escapeHtml(x.label)} <span class="cl-lim">· ${escapeHtml(x.sub)}</span></label><input data-grec="${x.id}" value="${escapeHtml(g.recs[x.id]||"")}"></div>`;
     });
-    const v = ChecklistLib.validar(pautas, pautasMant, ot.tipo, cl);
-    html += `<div class="cl-prog" style="color:${v.ok ? "#0F5A38" : "#B8143C"}">${v.ok ? "✔ Check general completo" : v.faltan.map(escapeHtml).join("<br>")}</div>`;
   }
+  ChecklistLib.EXTRAS.forEach(e=>{
+    if(!exAct(e.id)) return;
+    const x = exDe(e.id), items = ChecklistLib.extraItems(e), resp = items.filter(i=>ChecklistLib.EXTRA_ESTADOS[x.estados[i.key]]).length;
+    html += `<div class="cl-sub">${escapeHtml(e.titulo)} · ${resp} de ${items.length}</div>
+      <button type="button" class="cl-all" data-extodo="${e.id}">Marcar sin respuesta como ${escapeHtml(e.labels.B)}</button>${e.nota ? `<div class="cl-note">${escapeHtml(e.nota)}</div>` : ""}`;
+    e.grupos.forEach(gr=>{
+      html += `<div class="cl-note" style="margin:10px 0 2px;font-weight:800;">${escapeHtml(gr.t)}</div>`;
+      gr.items.forEach(i=>{
+        const est = x.estados[i.key], falta = marcarFaltantes && !i.opc && !est;
+        html += `<div class="cl-item ${falta ? "falta" : ""}"><div class="cl-name">${escapeHtml(i.name)}</div>
+          <div class="cl-btns">${[["B","ok",e.labels.B],["R","atencion",e.labels.R],["M","urgente",e.labels.M]].map(([k,c,tx])=>`<button type="button" class="cl-btn ${c} ${est===k?"on":""}" data-exk="${e.id}|${i.key}" data-exv="${k}">${tx}</button>`).join("")}</div></div>`;
+      });
+    });
+    if(e.ruta) html += `<div class="cl-field"><label>Prueba de ruta hecha por (opcional)</label><input data-exruta="${e.id}" value="${escapeHtml(x.rutaPor||"")}"></div>`;
+    html += `<div class="cl-field"><label>Observaciones (opcional)</label><textarea data-exobs="${e.id}" rows="3" maxlength="400">${escapeHtml(x.obs||"")}</textarea></div>`;
+  });
+  if(g.activo || ChecklistLib.EXTRAS.some(e=>exAct(e.id))){
+    const v = ChecklistLib.validar(pautas, pautasMant, ot.tipo, cl);
+    html += `<div class="cl-prog" style="color:${v.ok ? "#0F5A38" : "#B8143C"}">${v.ok ? "✔ Check list completo" : v.faltan.map(escapeHtml).join("<br>")}</div>`;
+  }
+  html += `<div class="cl-note" style="margin-top:10px;border:1px solid #C8102E;border-radius:8px;padding:6px 8px;">${escapeHtml(ChecklistLib.PISO_SEGURO)}</div>`;
   box.innerHTML = html;
   window.scrollTo(0, scrollY);
   document.getElementById("cg_tg").addEventListener("change", e=>{ cl.general.activo = e.target.checked; clGuardarBorrador(); renderChecklist(); });
+  box.querySelectorAll("[data-extog]").forEach(c=>c.addEventListener("change", ()=>{ exDe(c.dataset.extog).activo = c.checked; clGuardarBorrador(); renderChecklist(); }));
+  box.querySelectorAll("[data-extodo]").forEach(b=>b.addEventListener("click", ()=>{ const e = ChecklistLib.buscarExtra(b.dataset.extodo), x = exDe(e.id); ChecklistLib.extraItems(e).forEach(i=>{ if(!i.opc && !x.estados[i.key]) x.estados[i.key] = "B"; }); clGuardarBorrador(); renderChecklist(); }));
+  box.querySelectorAll("[data-exk]").forEach(b=>b.addEventListener("click", ()=>{ const [id,key] = b.dataset.exk.split("|"); exDe(id).estados[key] = b.dataset.exv; clGuardarBorrador(); renderChecklist(); }));
+  box.querySelectorAll("[data-exobs]").forEach(i=>i.addEventListener("input", ()=>{ exDe(i.dataset.exobs).obs = i.value; clGuardarBorrador(); }));
+  box.querySelectorAll("[data-exruta]").forEach(i=>i.addEventListener("input", ()=>{ exDe(i.dataset.exruta).rutaPor = i.value; clGuardarBorrador(); }));
   const tok = document.getElementById("cg_todoOk"); if(tok) tok.addEventListener("click", ()=>{ ChecklistLib.GENERAL_SISTEMAS.forEach(x=>{ if(!cl.general.estados[x.id]) cl.general.estados[x.id] = "ok"; }); clGuardarBorrador(); renderChecklist(); });
   box.querySelectorAll("[data-gk]").forEach(b=>b.addEventListener("click", ()=>{
     cl.general.estados[b.dataset.gk] = b.dataset.st; if(b.dataset.st === "ok") delete cl.general.obs[b.dataset.gk];

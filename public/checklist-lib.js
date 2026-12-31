@@ -16,14 +16,17 @@
   // Check de frenos / neumáticos / torque / batería ("Nuevo Formato"). Documento aparte, sin semáforo.
   // tipos: ref (referencia de fábrica del modelo), mm (medido; se compara con el mínimo), km (opcional), brm (B/R/M), sino, nm (torque)
   const FRENOS_GRUPOS = [
-    { titulo: "Referencia de fábrica", campos: [ { id: "ref", label: "Modelo / versión (define los mínimos)", tipo: "ref" } ] },
     { titulo: "Medición de pastillas / balatas", img: "/images/frenos-pastillas.png", campos: [
-      { id: "pas_del", label: "Eje delantero · valor mínimo medido", tipo: "mm", lim: "pasDel" },
-      { id: "pas_tras", label: "Eje trasero · valor mínimo medido", tipo: "mm", lim: "tras1" },
+      { id: "pas_del_i", label: "Eje delantero · izquierdo", tipo: "mm" },
+      { id: "pas_del_d", label: "Eje delantero · derecho", tipo: "mm" },
+      { id: "pas_tras_i", label: "Eje trasero · izquierdo", tipo: "mm" },
+      { id: "pas_tras_d", label: "Eje trasero · derecho", tipo: "mm" },
       { id: "prox_pas", label: "Próxima inspección (km) (*)", tipo: "km", opcional: true } ] },
     { titulo: "Medición de discos / tambores", img: "/images/frenos-discos.png", campos: [
-      { id: "dis_del", label: "Eje delantero · valor mínimo medido", tipo: "mm", lim: "disDel" },
-      { id: "dis_tras", label: "Eje trasero · valor mínimo medido", tipo: "mm", lim: "tras2" },
+      { id: "dis_del_i", label: "Eje delantero · izquierdo", tipo: "mm" },
+      { id: "dis_del_d", label: "Eje delantero · derecho", tipo: "mm" },
+      { id: "dis_tras_i", label: "Eje trasero · izquierdo", tipo: "mm" },
+      { id: "dis_tras_d", label: "Eje trasero · derecho", tipo: "mm" },
       { id: "prox_dis", label: "Próxima inspección (km) (*)", tipo: "km", opcional: true } ] },
     { titulo: "Batería y sistema de carga", campos: [
       { id: "bateria", label: "Estado de batería", tipo: "brm" }, { id: "carga", label: "Estado sistema de carga (alternador)", tipo: "brm" } ] }
@@ -38,7 +41,7 @@
       { id: "tfi_" + k, label: "Torque final (Nm)", tipo: "nm" } ] })));
   const FRENOS_TODOS = [].concat(...FRENOS_GRUPOS.map(g => g.campos));
   const FRENOS_CAMPOS = FRENOS_TODOS.filter(c => !c.opcional);
-  const FRENOS_IDS = FRENOS_TODOS.map(c => c.id);
+  const FRENOS_IDS = FRENOS_TODOS.map(c => c.id).concat(["ref", "pas_del", "pas_tras", "dis_del", "dis_tras"]); // los 5 últimos: check list antiguos (con referencia de fábrica)
   const BRM = { B: "Bueno", R: "Regular", M: "Malo" };
   const fmtN = x => (x == null ? "" : String(x).replace(".", ","));
   function buscarRef(refs, id) { return (refs || []).find(r => r.id === id) || null; }
@@ -170,11 +173,56 @@
   ];
   const GENERAL_ESTADOS = { ok: "✔ Buen estado", atencion: "▲ Desgaste normal", urgente: "✖ Requiere atención" };
 
-  // Devuelve { ok, faltan:[...], mantActiva, frenosActivo, generalActivo }
+
+  // Check lists adicionales para Trabajo general (el técnico elige cuáles usar, o ninguno).
+  // Cada ítem se marca Bueno / Regular / Malo. opc:true = no obligatorio.
+  const EXTRAS = [
+    { id: "p8", titulo: "8 Puntos de Seguridad", grupos: [
+      { t: "Motor", items: ["Nivel de fluidos", "Radiador - refrigerante"] },
+      { t: "Sistema eléctrico", items: ["Luces exteriores", "Batería - sistema de carga", "Bocina"] },
+      { t: "Frenos", items: ["Inspección de pastillas delanteras y/o traseras"] },
+      { t: "Inspección en elevador", items: ["Neumáticos", "Sistema de dirección"] } ] },
+    { id: "p11", titulo: "Seguridad 11 Puntos Toyota", grupos: [
+      { t: "Lista de chequeo", items: ["Nivel de líquido de freno y embrague", "Inspección visual de frenos delanteros", "Inspección visual de frenos traseros",
+        "Inspección visual de amortiguadores delanteros y traseros", "Inspección de niveles (refrigerante - agua limpiaparabrisas)", "Inspección de luces",
+        "Inspección de correas de mando", "Inspección de neumáticos", "Inspección de batería", "Inspección de plumillas", "Inspección de extintor"] } ] },
+    { id: "usados", titulo: "Inspección Unidades Usadas", ruta: true, grupos: [
+      { t: "Inspección visual · Motor", items: ["Pérdidas de aceite motor", "Pérdidas de refrigerante", "Mangueras y cañerías", "Radiador", "Mantenciones"] },
+      { t: "Sistema eléctrico", items: ["Panel de instrumentos", "Luces de autodiagnóstico", "Sistema de arranque", "Luces exteriores - interiores", "Calefacción - aire acondicionado", "Radio - CD - parlantes", "Alzavidrios - espejos - sun roof", "Cierre centralizado - alarma"] },
+      { t: "Interior", items: ["Tapicería asientos", "Alfombras", "Tablero", "Paneles de puertas", "Maletero"] },
+      { t: "Elevador - pozo", items: ["Chasis - carrocería", "Escapes - catalíticos (soldaduras)", "Soportes", "Suspensión", "Barras de dirección", "Neumáticos y llantas"] },
+      { t: "Pruebas a ejecutar (en ruta y taller)", items: [["Diagnóstico IDS (solo con MIL/ON)", 1], "Motor", "Caja de cambios", "Embrague", "Transferencia", "Frenos", "Dirección", ["Prueba de gases (solo si requiere)", 1], "Diferenciales"] },
+      { t: "Carrocería y exterior", items: ["Pintura", "Abolladuras", "Frontales y torres", "Maletero (bajo alfombras)", "Pilares - zócalos", "Parachoques", "Espejos", "Vidrios"] },
+      { t: "Inventario", items: ["Neumático de repuesto", "Gata - llave de ruedas", "Antena", "Póliza, garantías - manuales", "Brazos y plumillas", "Tapas - conos de rueda", "Logos", "Focos y micas", "Molduras", "Copias de llave"] } ] },
+    { id: "t10", titulo: "Activación Toyota 10 Relax", labels: { B: "OK", R: "Ajustar / rellenar", M: "Reparación inmediata" },
+      nota: "Evaluar según condición del vehículo si se debe realizar prueba de ruta y generar DATA con GTS+. Check para clientes con 3 mantenciones en la red.", grupos: [
+      { t: "Exterior del vehículo", items: ["Tomar foto del vehículo por 4 costados y placa de identificación VIN"] },
+      { t: "Interior del vehículo", items: ["Dar arranque al vehículo", "Tomar foto del odómetro y testigos", ["En caso de contar con accesorios, verificar instalación", 1]] },
+      { t: "Compartimiento motor", items: ["Revisar nivel de aceite de motor", "Revisar nivel de refrigerante de motor", "Revisar nivel de líquido hidráulico de dirección", "Revisar nivel de líquido de frenos"] },
+      { t: "Transmisión", items: ["Inspeccionar fugas de aceite", "Inspeccionar ruidos en ralentí o durante el paso de marchas"] },
+      { t: "Parte inferior del vehículo", items: ["Revisar fugas en general"] },
+      { t: "Sistema de dirección y suspensión", items: ["Verificar estado de terminales axiales", "Verificar estado de fuelles y fugas de las rótulas", "Inspeccionar estado y desgaste de neumáticos", "Inspeccionar estado de llantas"] },
+      { t: "Electricidad y sistema híbrido", items: ["Realizar verificación de salud con GTS+ y guardar DATA (DTCs, ROBs, CAN)", "Controlar sistema de carga y arranque", ["Verificar estado de batería híbrida con GTS+ y guardar DATA (solo híbridos)", 1], ["Verificar estado de cableado híbrido en general (solo híbridos)", 1]] } ] },
+    { id: "p6", titulo: "6 Puntos de Seguridad Toyota", nota: "Recuerde mantener el extintor al día.", grupos: [
+      { t: "Lista de chequeo", items: ["Inspección visual de frenos", "Inspección visual de plumillas", "Inspección filtro de aire y polen", "Inspección nivel y estado de aceite motor", "Inspección visual amortiguadores", "Inspección de luces"] } ] },
+    { id: "viaje", titulo: "Inspección de Viaje", nota: "(*) no incluye relleno · (**) no incluye alineación.", grupos: [
+      { t: "Niveles", items: ["Nivel y estado de aceite motor (*)", "Nivel líquido de freno y embrague (*)", "Nivel de aceite caja de cambio (*)", ["Nivel de aceite caja de transferencia (solo 4x4) (*)", 1], "Nivel aceite diferencial (*)", "Nivel refrigerante de motor (*)", "Nivel líquido limpiaparabrisas (*)", "Nivel líquido dirección hidráulica (*)"] },
+      { t: "Inspección", items: ["Inspección de filtro de aire", "Inspección de líquido de batería", "Inspección sistema de carga del alternador", "Inspección visual frenos delanteros", "Inspección visual frenos traseros", "Inspección visual amortiguadores delanteros", "Inspección visual amortiguadores traseros", "Inspección y estado de neumáticos (5)", "Inspección línea de escape", "Inspección visual tren delantero (**)", "Inspección de mangueras y cañerías", "Inspección correas de mando", "Inspección general de luces", "Inspección de pérdida de agua", "Inspección de pérdida de aceite", "Inspección plumillas"] } ] },
+    { id: "hib", titulo: "Clínica Híbrida Toyota", grupos: [
+      { t: "Lista de chequeo", items: ["Verificar estado de salud", "Filtro de aire batería híbrida", "Revisión de plumillas", "Revisión de luces", "Revisión de batería"] } ] }
+  ].map(e => ({ id: e.id, titulo: e.titulo, ruta: !!e.ruta, nota: e.nota || "", labels: Object.assign({ B: "Bueno", R: "Regular", M: "Malo" }, e.labels || {}), grupos: e.grupos.map((g, gi) => ({ t: g.t, items: g.items.map((it, ii) => {
+    const arr = Array.isArray(it) ? it : [it, 0]; return { key: gi + "-" + ii, name: arr[0], opc: !!arr[1] }; }) })) }));
+  const PISO_SEGURO = "PISO SEGURO: use siempre correctamente los enganches de seguridad de los pisos (alfombras) y verifique que queden bien fijos. Una alfombra suelta puede interferir con los pedales y poner en riesgo su seguridad.";
+  const PISO_SEGURO_VIDEO = "https://www.youtube.com/watch?v=J4qjB0lpET0"; // link del video de Piso Seguro (vacío = sin link)
+  const EXTRA_ESTADOS = { B: "Bueno", R: "Regular", M: "Malo" };
+  const extraItems = e => [].concat(...e.grupos.map(g => g.items));
+  const buscarExtra = id => EXTRAS.find(e => e.id === id) || null;
+
+  // Devuelve { ok, faltan:[...], mantActiva, frenosActivo, generalActivo, extrasActivos }
   function validar(pautas, mant, tipo, cl) {
     const modo = modoChecklist(tipo);
     const faltan = [];
-    if (modo === "ninguno") return { ok: true, faltan, mantActiva: false, frenosActivo: false, generalActivo: false };
+    if (modo === "ninguno") return { ok: true, faltan, mantActiva: false, frenosActivo: false, generalActivo: false, extrasActivos: [] };
     cl = cl || {};
     if (modo === "general") {
       const g = cl.general || {};
@@ -183,7 +231,15 @@
         const sin = GENERAL_SISTEMAS.filter(x => !["ok", "atencion", "urgente"].includes((g.estados || {})[x.id]));
         if (sin.length) faltan.push(`Check general: faltan ${sin.length} sistema(s) por evaluar`);
       }
-      return { ok: faltan.length === 0, faltan, mantActiva: false, frenosActivo: false, generalActivo };
+      const extrasActivos = [];
+      EXTRAS.forEach(e => {
+        const x = (cl.extras || {})[e.id];
+        if (!x || x.activo !== true) return;
+        extrasActivos.push(e.id);
+        const sin = extraItems(e).filter(i => !i.opc && !(EXTRA_ESTADOS[(x.estados || {})[i.key]]));
+        if (sin.length) faltan.push(`${e.titulo}: faltan ${sin.length} ítem(s) por marcar`);
+      });
+      return { ok: faltan.length === 0, faltan, mantActiva: false, frenosActivo: false, generalActivo, extrasActivos };
     }
     const m = cl.mantencion || {}, f = cl.frenos || {};
     const mantActiva = modo === "obligatorio" || m.activo === true;
@@ -213,11 +269,11 @@
       const sin = FRENOS_CAMPOS.filter(c => !String(v[c.id] || "").trim());
       if (sin.length) faltan.push(`Check de frenos: faltan ${sin.length} campo(s) por completar`);
     }
-    return { ok: faltan.length === 0, faltan, mantActiva, frenosActivo, generalActivo: false };
+    return { ok: faltan.length === 0, faltan, mantActiva, frenosActivo, generalActivo: false, extrasActivos: [] };
   }
 
   // Limpia lo que llega del celular antes de guardarlo (solo claves y valores conocidos).
-  function sanitizar(pautas, mant, cl, mantActiva, frenosActivo, generalActivo) {
+  function sanitizar(pautas, mant, cl, mantActiva, frenosActivo, generalActivo, extrasActivos) {
     cl = cl || {}; const m = cl.mantencion || {}, f = cl.frenos || {};
     const out = {};
     const modelo = buscarModelo(mant, m.modelo), km = Number(m.km);
@@ -250,8 +306,18 @@
       GENERAL_RECS.forEach(x => { const t = String((g.recs || {})[x.id] || "").trim().slice(0, 400); if (t) recs[x.id] = t; });
       out.general = { estados, obs, recs };
     }
+    if (extrasActivos && extrasActivos.length) {
+      out.extras = {};
+      extrasActivos.forEach(id => {
+        const e = buscarExtra(id); if (!e) return;
+        const x = (cl.extras || {})[id] || {}, estados = {};
+        extraItems(e).forEach(i => { if (EXTRA_ESTADOS[(x.estados || {})[i.key]]) estados[i.key] = x.estados[i.key]; });
+        out.extras[id] = { estados, obs: String(x.obs || "").trim().slice(0, 400) };
+        if (e.ruta) out.extras[id].rutaPor = String(x.rutaPor || "").trim().slice(0, 80);
+      });
+    }
     return out;
   }
 
-  return { GENERAL_SISTEMAS, GENERAL_RECS, GENERAL_ESTADOS, KMS, ESTADOS, FRENOS_CAMPOS, FRENOS_GRUPOS, frenosValorTexto, buscarRef, frenosLimite, frenosAlerta, frenosLimiteTexto, sugerirRef, frenosObligatorio, buscarModelo, kmsDelModelo, itemsParaServicio, combustibleDe, nombreCorto, pautaParaServicio, modoChecklist, validar, sanitizar };
+  return { PISO_SEGURO, PISO_SEGURO_VIDEO, EXTRAS, EXTRA_ESTADOS, extraItems, buscarExtra, GENERAL_SISTEMAS, GENERAL_RECS, GENERAL_ESTADOS, KMS, ESTADOS, FRENOS_CAMPOS, FRENOS_GRUPOS, frenosValorTexto, buscarRef, frenosLimite, frenosAlerta, frenosLimiteTexto, sugerirRef, frenosObligatorio, buscarModelo, kmsDelModelo, itemsParaServicio, combustibleDe, nombreCorto, pautaParaServicio, modoChecklist, validar, sanitizar };
 });

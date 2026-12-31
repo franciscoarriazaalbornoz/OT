@@ -42,7 +42,7 @@
   .frow{display:flex;align-items:center;gap:4px;margin-bottom:4px}.frow>span,.frow>b{flex:1;font-size:9.5px}
   .fb{min-width:44px;min-height:19px;border:1px solid #222;text-align:center;font-weight:700;padding:1px 3px;font-size:11px}.fb.mal{color:#B8143C;border-color:#B8143C;background:#FFF1F3}
   .fal{color:#B8143C;font-weight:800;font-size:9px;margin:-2px 0 3px}.prox{margin-top:2px}.prox .fb{min-width:90px}
-  .fimg{display:block;width:78%;margin:8px auto 2px;border:2px solid #222;border-radius:8px}
+  .fimg{display:block;width:52%;margin:6px auto 2px;border:2px solid #222;border-radius:8px}
   .fbrm{width:190px;margin:0 auto}
   .fapr{display:flex;align-items:center;gap:14px;padding:10px 12px;border-bottom:1px solid #222}.faprt{border:1.5px solid #222;padding:12px;font-size:13px;width:200px}.fapr img{height:62px;flex:1;object-fit:contain}
   .fwheel{flex:1;padding:6px 8px}.fwheel+.fwheel{border-left:1px solid #222}.fhd2{text-align:center;font-weight:800;margin-bottom:5px;font-size:11px}
@@ -51,7 +51,7 @@
   .frow.prof>span{flex:0 0 auto;margin-right:6px}
   .fbat{padding:6px 10px;border-bottom:1px solid #222;font-size:11px;min-height:34px}.fbat b{font-size:10px}
   .fobs{padding:6px 10px;border-bottom:1px solid #222;font-size:11px}.ffoot{text-align:center;font-size:8.5px;padding:5px;border-bottom:1px solid #222}
-  .fpage .firma{margin:26px 14px 14px}
+  .fpage .firma{margin:10px 14px 6px}
   @media print{.fpage{break-inside:avoid}}
   .foot{margin-top:18px;font-size:11px;color:#666;line-height:1.5}
   .actions{max-width:820px;margin:12px auto;text-align:right;padding:0 10px}
@@ -75,6 +75,8 @@
     .doc{zoom:var(--pz,1)}
     .doc:not(:has(.fpage)) td{padding:1.5px 6px}
   }
+.piso{margin-top:6px;border:1.5px solid #C8102E;border-radius:4px;padding:3px 6px;font-size:8.5px;line-height:1.25;color:#111;font-weight:800}.piso a{color:#C8102E;text-decoration:underline}
+@media print{.doc:has(.fpage) .piso{font-size:10px;margin-top:14px;padding:7px 10px;line-height:1.35;border-width:2px}.doc:not(:has(.fpage)) .piso{font-size:9px;margin-top:10px;padding:5px 8px}.fpage .firma{margin:6px 14px 4px}}
 </style>
 </head>
 <body>
@@ -103,9 +105,9 @@ function cabecera(ot, c, titulo, extra){
     const d = await r1.json(), pautas = await r2.json(), mant = await r3.json(), refs = await r4.json();
     const ot = d.ot, c = d.checklist;
     if(!c){ page.innerHTML = "<p>Esta OT todavía no tiene un check list registrado.</p>"; return; }
-    const m = c.mantencion, f = c.frenos, gen = c.general;
+    const m = c.mantencion, f = c.frenos, gen = c.general, exObj = c.extras || {}, ex = Object.keys(exObj).filter(k=>ChecklistLib.buscarExtra(k));
     const docs = [];
-    document.getElementById("tabs").innerHTML = [m?["mant","Mantención"]:null, f?["frenos","Frenos"]:null, gen?["general","Check general"]:null].filter(Boolean)
+    document.getElementById("tabs").innerHTML = [m?["mant","Mantención"]:null, f?["frenos","Frenos"]:null, gen?["general","Check general"]:null, ex.length?["extras","Otros check list"]:null].filter(Boolean)
       .concat(m&&f?[["","Ambos"]]:[]).map(([k,t])=>`<a href="?doc=${k}">${t}</a>`).join("");
     if(m && docSel!=="frenos"){
       const modelo = ChecklistLib.buscarModelo(mant, m.modelo);
@@ -150,6 +152,11 @@ function cabecera(ot, c, titulo, extra){
         return `<div class="fcol"><div class="fhd">${id.endsWith("del")?"Eje Delantero":"Eje Trasero"}</div>
           <div class="frow"><span>Valor mín Medido</span>${box(ESC(num(V[id])), al?"mal":"")}</div>
           <div class="frow"><span>${l&&l.max?"Medición máxima":"Medición mínima"}</span>${box(l?ESC(num(l.valor)):"")}</div>${al?`<div class="fal">✖ ${l&&l.max?"Sobre el máximo":"Bajo el mínimo"}</div>`:""}</div>`; };
+      const lados = (id, pre) => { const vi = V[id+"_i"], vd = V[id+"_d"];
+        return `<div class="fcol"><div class="fhd">${id.endsWith("del")?"Eje Delantero":"Eje Trasero"}</div>
+          <div class="frow"><span>Izquierdo</span>${box(vi?ESC(num(vi))+" mm":"")}</div>
+          <div class="frow"><span>Derecho</span>${box(vd?ESC(num(vd))+" mm":"")}</div></div>`; };
+      const medidaX = (id, lim) => (V[id+"_i"]!=null || V[id+"_d"]!=null) ? lados(id) : medida(id, lim);
       const prox = id => `<div class="frow prox"><span>Próxima inspección (*)</span>${box(V[id]?ESC(Number(V[id]).toLocaleString("es-CL"))+" km":"")}</div>`;
       const brm = id => ["B:Bueno","R:Regular","M:Malo"].map(x=>{const [k,t]=x.split(":"); return `<div class="frow"><b>${t}</b>${box(V[id]===k?"X":"")}</div>`;}).join("");
       const sn = (k, id) => `<div class="frow"><span>${k}</span>${box(V[id]==="si"?"X":"")}${box(V[id]==="no"?"X":"")}</div>`;
@@ -161,8 +168,8 @@ function cabecera(ot, c, titulo, extra){
       let h = `<div class="fpage"><div class="ftop"><img src="/images/frenos-logo.png" class="flogo" style="display:block;margin:0 0 6px auto"><h1 style="text-align:center;clear:both;width:100%;margin:6px 0 0">Check estado de Frenos / Torque de Tuercas de Rueda / Estado de Neumáticos</h1></div>
         <div class="fmeta"><div><b>OT</b> ${ESC(ot.numero)}</div><div><b>Fecha</b> ${ESC(fecha)}</div></div>
         <div class="fmeta2">${ESC(ot.patente)} · ${ESC(ot.modelo||"")} · ${ESC(ot.sucursal)}</div>
-        <div class="f2"><div class="fcell"><div class="ftt">MEDICION DE PASTILLAS / BALATAS</div><div class="fcols">${medida("pas_del","pasDel")}${medida("pas_tras","tras1")}</div>${prox("prox_pas")}<img src="/images/frenos-pastillas.png" class="fimg"></div>
-          <div class="fcell"><div class="ftt">MEDICION DE DISCOS / TAMBORES</div><div class="fcols">${medida("dis_del","disDel")}${medida("dis_tras","tras2")}</div>${prox("prox_dis")}<img src="/images/frenos-discos.png" class="fimg"></div></div>
+        <div class="f2"><div class="fcell"><div class="ftt">MEDICION DE PASTILLAS / BALATAS</div><div class="fcols">${medidaX("pas_del","pasDel")}${medidaX("pas_tras","tras1")}</div>${prox("prox_pas")}<img src="/images/frenos-pastillas.png" class="fimg"></div>
+          <div class="fcell"><div class="ftt">MEDICION DE DISCOS / TAMBORES</div><div class="fcols">${medidaX("dis_del","disDel")}${medidaX("dis_tras","tras2")}</div>${prox("prox_dis")}<img src="/images/frenos-discos.png" class="fimg"></div></div>
         <div class="f2"><div class="fcell"><div class="ftt">Check Estado de Batería</div><div class="fbrm">${brm("bateria")}</div></div><div class="fcell"><div class="ftt">Estado Sistema de carga (Alternador)</div><div class="fbrm">${brm("carga")}</div></div></div>
         <div class="fbat"><b>Comentarios batería / alternador / otros:</b> ${ESC(f.batObs||"")}</div>
         <div class="fapr"><div class="faprt">Recuerda el sentido de apriete de las tuercas</div><img src="/images/frenos-apriete.png"></div>
@@ -182,7 +189,24 @@ function cabecera(ot, c, titulo, extra){
       h += `<div class="foot">✔ Buen estado · ▲ Desgaste normal a considerar · ✖ Requiere atención porque impacta seguridad o funcionamiento. *Airbags: inspección visual.</div><div class="firma"><div>Técnico</div><div>Control de calidad</div></div>`;
       docs.push(h);
     }
-    page.innerHTML = docs.map(x=>`<div class="doc">${x}</div>`).join("");
+    if(ex.length && (docSel===""||docSel==="extras")){
+      ex.forEach(k=>{
+        const e = ChecklistLib.buscarExtra(k), x = exObj[k] || {}, est = x.estados || {};
+        let h = cabecera(ot, c, e.titulo, "");
+        const cnt = {B:0,R:0,M:0}; ChecklistLib.extraItems(e).forEach(i=>{ if(cnt[est[i.key]]!=null) cnt[est[i.key]]++; }); const LB = e.labels;
+        h += `<div class="sum"><span class="chip ok">✔ ${ESC(LB.B)}: ${cnt.B}</span><span class="chip atencion">▲ ${ESC(LB.R)}: ${cnt.R}</span><span class="chip urgente">✖ ${ESC(LB.M)}: ${cnt.M}</span></div>`;
+        e.grupos.forEach(g=>{
+          h += `<h2>${ESC(g.t)}</h2><table><tr><td></td><td class="est" style="width:70px"><b>${ESC(LB.B)}</b></td><td class="est" style="width:70px"><b>${ESC(LB.R)}</b></td><td class="est" style="width:70px"><b>${ESC(LB.M)}</b></td></tr>`;
+          g.items.forEach(i=>{ const s = est[i.key]; h += `<tr><td>${ESC(i.name)}</td>${["B","R","M"].map(q=>`<td class="est" style="font-weight:800">${s===q?"X":""}</td>`).join("")}</tr>`; });
+          h += `</table>`;
+        });
+        h += `<h2>Observaciones</h2><div style="border:1px solid #bbb;min-height:34px;padding:7px 9px;font-size:12px">${ESC(x.obs||"—")}</div>${e.nota?`<div class="obs" style="margin-top:6px">${ESC(e.nota)}</div>`:""}`;
+        if(e.ruta) h += `<div class="obs" style="margin-top:8px">Prueba de ruta hecha por: <b>${ESC(x.rutaPor||"")}</b></div>`;
+        h += `<div class="firma"><div>Revisión mecánica: ${ESC(c.tecnico||"")}</div><div>Control de calidad</div></div>`;
+        docs.push(h);
+      });
+    }
+    page.innerHTML = docs.map(x=>`<div class="doc">${x}<div class="piso"><div style="text-align:center;font-size:1.5em;letter-spacing:1px;color:#C8102E;margin-bottom:2px">PISO SEGURO</div>${ESC(ChecklistLib.PISO_SEGURO.replace(/^PISO SEGURO: /,"").replace(/^./,c=>c.toUpperCase()))}${ChecklistLib.PISO_SEGURO_VIDEO?` Mira el video aquí: <a href="${ESC(ChecklistLib.PISO_SEGURO_VIDEO)}" target="_blank">${ESC(ChecklistLib.PISO_SEGURO_VIDEO)}</a>`:""}</div></div>`).join("");
     page.querySelectorAll(".doc").forEach(d=>{ if(d.querySelector(".fpage")) return; const n = d.querySelectorAll("tr").length + (d.querySelector(".obs[style*='line-height']") ? 3 : 0); d.style.setProperty("--pz", String(Math.min(1, Math.max(.6, 36 / n)))); });
     document.title = "Check list OT " + ot.numero + " - " + ot.patente;
   }catch(e){ page.innerHTML = "<p>No se encontró el informe.</p>"; }
