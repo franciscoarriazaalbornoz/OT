@@ -1624,10 +1624,10 @@ app.put("/api/public/ot/:id/termino-trabajo", async (req, res) => {
   const { rows } = await pool.query("SELECT * FROM ots WHERE id=$1", [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: "Esta OT ya no existe o fue eliminada" });
   const existing = rowToOt(rows[0]);
-  // Mínimo 15 minutos entre "Inicio" y "Término" — evita que se marquen ambos casi juntos sin
+  // Mínimo 10 minutos entre "Inicio" y "Término" — evita que se marquen ambos casi juntos sin
   // trabajo real de por medio. Se valida acá (no solo en el botón deshabilitado del celular) para
   // que no se pueda saltar llamando la API directo.
-  const MINUTOS_MINIMOS_TRABAJO = 15;
+  const MINUTOS_MINIMOS_TRABAJO = 10;
   if (existing.trabajoIniciadoAt) {
     const minutosTranscurridos = (Date.now() - new Date(existing.trabajoIniciadoAt).getTime()) / 60000;
     if (minutosTranscurridos < MINUTOS_MINIMOS_TRABAJO) {
@@ -1642,8 +1642,8 @@ app.put("/api/public/ot/:id/termino-trabajo", async (req, res) => {
   const vCl = ChecklistLib.validar(PAUTAS, PAUTAS_MANT, existing.tipo, checklist);
   if (!vCl.ok) return res.status(400).json({ error: "Falta completar el check list: " + vCl.faltan.join(" · ") });
   let clGuardar = null;
-  if (vCl.mantActiva || vCl.frenosActivo || vCl.generalActivo) {
-    clGuardar = { ...ChecklistLib.sanitizar(PAUTAS, PAUTAS_MANT, checklist, vCl.mantActiva, vCl.frenosActivo, vCl.generalActivo), tecnico: actorNombre || existing.tecnicoTrabajo || "", completadoAt: new Date().toISOString() };
+  if (vCl.mantActiva || vCl.frenosActivo || vCl.generalActivo || (vCl.extrasActivos || []).length) {
+    clGuardar = { ...ChecklistLib.sanitizar(PAUTAS, PAUTAS_MANT, checklist, vCl.mantActiva, vCl.frenosActivo, vCl.generalActivo, vCl.extrasActivos), tecnico: actorNombre || existing.tecnicoTrabajo || "", completadoAt: new Date().toISOString() };
   }
   await pool.query("UPDATE ots SET trabajo_terminado_at=now(), etapa=$1, checklist=COALESCE($3::jsonb, checklist), updated_at=now() WHERE id=$2", [idxControlCalidad, req.params.id, clGuardar ? JSON.stringify(clGuardar) : null]);
   if (idxControlCalidad !== existing.etapa) {
@@ -1801,7 +1801,7 @@ app.get("/api/checks/buscar", requireAuth, async (req, res) => {
   const resultados = a.rows.concat(b.rows)
     .filter(r => acc.isAdmin || acc.sucursalesAccesibles.includes(r.sucursal))
     .map(r => { const c = r.checklist || {}; return { id: r.id, numero: r.numero, patente: r.patente, cliente: r.cliente, sucursal: r.sucursal, eliminada: r.eliminada,
-      completadoAt: c.completadoAt || null, tecnico: c.tecnico || "", docs: { mant: !!c.mantencion, frenos: !!c.frenos, general: !!c.general } }; });
+      completadoAt: c.completadoAt || null, tecnico: c.tecnico || "", docs: { mant: !!c.mantencion, frenos: !!c.frenos, general: !!c.general, extras: Object.keys(c.extras || {}) } }; });
   res.json({ resultados });
 });
 app.get("/t/:id", (req, res) => { res.sendFile(path.join(__dirname, "public", "tecnico.html")); });
